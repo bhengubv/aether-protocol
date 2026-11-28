@@ -20,4 +20,14 @@
     <ProjectReference Include="../../src/AetherNet.Transport/AetherNet.Transport.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The Wi-Fi Aware radio's bookkeeping. The radio is Android-only, so the parts of it that need no phone are
+         compiled here to be tested: linked, never copied. -->
+    <Compile Include="../../src/AetherNet.Transport.Android/WifiAwarePort.cs" Link="WifiAware/WifiAwarePort.cs" />
+    <Compile Include="../../src/AetherNet.Transport.Android/WifiAwareDataPaths.cs" Link="WifiAware/WifiAwareDataPaths.cs" />
+    <Compile Include="../../src/AetherNet.Transport.Android/WifiAwarePeerLinks.cs" Link="WifiAware/WifiAwarePeerLinks.cs" />
+    <Compile Include="../../src/AetherNet.Transport.Android/WifiAwareAttachGate.cs" Link="WifiAware/WifiAwareAttachGate.cs" />
+    <Compile Include="../../src/AetherNet.Transport.Android/WifiAwareRetry.cs" Link="WifiAware/WifiAwareRetry.cs" />
+  </ItemGroup>
+
 </Project>

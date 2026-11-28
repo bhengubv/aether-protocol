@@ -2,12 +2,15 @@
 #if ANDROID
 using AetherNet.Mesh;
 using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
 using System.Net;
 using System.Net.Sockets;
 using Android.Content;
 using Android.Net;
 using Android.Net.Wifi.Aware;
 using Android.OS;
+using Android.Runtime;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -26,17 +29,19 @@ namespace AetherNet.Transport.Android;
 /// </para>
 ///
 /// <para>
-/// <b>Untested. No phone this project has can run it.</b> <c>android.hardware.wifi.aware</c> is absent
-/// on all three handsets (PROTOCOL_SPEC §5.6) — MediaTek and Kirin mid-range parts omit the HAL, and
-/// it is Qualcomm flagships that carry it. So this is written from the documented API and will report
-/// itself unavailable on every device here, which is the honest outcome: it appears in the picker
-/// saying the phone does not have it, rather than appearing ready and failing silently.
+/// <b>Measured, November 2026.</b> Two handsets here carry <c>android.hardware.wifi.aware</c>, both
+/// Pixel 7a: PixieDust on stock Android (API 37) and AngelDust on Circle OS (API 36). On both,
+/// AetherNetService 1.6 (7) attached, published and subscribed, and then every data path was refused
+/// with "Port and transport protocol information can only be specified on a secure link": the
+/// publisher named its port on an open path, which Android allows only on a secure one (see
+/// <see cref="TcpPort"/>). The Huawei P30 (Kirin 710) and the Redmi 12 have no Aware HAL and report
+/// the radio missing. No other phone has run this radio, so none is claimed.
 /// </para>
 ///
 /// <para>
 /// Unlike NearLink, which is Huawei silicon on HarmonyOS and has no portable form, Aware is an open
-/// Wi-Fi Alliance standard with a standard Android API. Code written once runs on any phone that
-/// ships the HAL, which is why it is worth building before there is hardware to prove it on.
+/// Wi-Fi Alliance standard with a standard Android API, so the same code is meant for any phone that
+/// ships the HAL.
 /// </para>
 /// </summary>
 internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
@@ -52,24 +57,70 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     private const string ServiceName = "aethernet";
 
     /// <summary>
-    /// The port on the Aware data path. Aware gives each link its own private network, so this does
-    /// not collide with the Wi-Fi Direct radio using 8888 on the phone's ordinary network.
+    /// The TCP port both ends of an Aware data path use by agreement: the publisher listens on it and the
+    /// subscriber dials it.
+    ///
+    /// <para>
+    /// Agreed, not advertised. Android can carry a port to the peer inside the data-path negotiation
+    /// (<c>WifiAwareNetworkSpecifier.Builder.setPort</c>, read back as <c>WifiAwareNetworkInfo.getPort</c>),
+    /// but only on a secure path, one set up with a passphrase or a PMK. This radio's path is open, because
+    /// what crosses it is sealed above every radio, so nothing is advertised and the subscriber is told port 0.
+    /// <see cref="WifiAwarePort"/> turns that into this number.
+    /// </para>
+    ///
+    /// <para>
+    /// Aware gives each link its own private network, so this does not collide with the Wi-Fi Direct
+    /// radio using 8888 on the phone's ordinary network.
+    /// </para>
     /// </summary>
     private const int TcpPort = 8889;
 
+    /// <summary>
+    /// How long Android may take to bring a requested data path up before it reports the request
+    /// unavailable. Without a limit, a request to a peer that never answers stays registered for good.
+    /// </summary>
+    private const int RequestTimeoutMs = 30_000;
+
+    /// <summary>One TCP connect over a data path that is up.</summary>
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// TCP connects per data path before the path is let go and asked for again. The publisher opens its
+    /// listener when its own side of the path comes up, which can be a moment after ours, so the first
+    /// connect can meet a phone that is about to accept.
+    /// </summary>
+    private const int ConnectAttempts = 3;
+
+    /// <summary>
+    /// Turns for binding the whole process, which only the fallback in <see cref="DialAsync"/> does. Static
+    /// because the binding belongs to the process, not to this radio: two connects must never bind and
+    /// unbind over each other.
+    /// </summary>
+    private static readonly SemaphoreSlim ProcessBinding = new(1, 1);
+
     private readonly ILogger _logger;
     private readonly Func<string> _address;
-    private readonly ConcurrentDictionary<string, PeerLink> _peers = new();
+    private readonly object _gate = new();
+    private readonly WifiAwareAttachGate _attach = new();
+    private readonly WifiAwareDataPaths<DataPath> _paths = new();
+    private readonly WifiAwarePeerLinks<PeerLink> _peers = new();
+
+    /// <summary>Every open connection, linked yet or not, so a lost data path can close the ones it carried.</summary>
+    private readonly ConcurrentDictionary<PeerLink, byte> _links = new();
+
+    /// <summary>The peers the subscriber has found, by path key, so a later link can ask again for those with no path.</summary>
+    private readonly ConcurrentDictionary<string, FoundPeer> _found = new(StringComparer.Ordinal);
 
     private WifiAwareSession? _session;
     private PublishDiscoverySession? _publish;
     private SubscribeDiscoverySession? _subscribe;
     private ConnectivityManager? _connectivity;
-    private ConnectivityManager.NetworkCallback? _networkCallback;
     private TcpListener? _server;
-    private bool _disposed;
+    private CancellationTokenSource _lifetime = new();
+    private int _hellos;
+    private volatile bool _disposed;
 
-    private sealed record PeerLink(TcpClient Client, NetworkStream Stream);
+    private sealed record FoundPeer(PeerHandle Peer, int Attempt);
 
     /// <param name="address">
     /// This device's current rotating wire address. A function rather than a value because it rotates:
@@ -86,6 +137,14 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     public string Name => "Wi-Fi Aware";
 
     /// <summary>
+    /// Android 10, the first with <c>WifiAwareNetworkSpecifier.Builder</c> and with the peer's address on
+    /// the network it hands over; the data path needs both. Discovery alone works from Android 8, but a
+    /// radio that finds people and can never carry anything to them is the silent failure this class
+    /// refuses to be.
+    /// </summary>
+    private static bool RecentEnough => OperatingSystem.IsAndroidVersionAtLeast(29);
+
+    /// <summary>
     /// Present, switched on, and new enough. All three matter separately, which is why the reason
     /// below distinguishes them — "not available" would send someone to the wrong settings screen.
     /// </summary>
@@ -93,7 +152,7 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     {
         get
         {
-            if (!OperatingSystem.IsAndroidVersionAtLeast(26)) return false;
+            if (!RecentEnough) return false;
             if (Ctx.PackageManager?.HasSystemFeature(global::Android.Content.PM.PackageManager.FeatureWifiAware) != true)
                 return false;
 
@@ -109,8 +168,8 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     {
         get
         {
-            if (!OperatingSystem.IsAndroidVersionAtLeast(26))
-                return "Wi-Fi Aware needs Android 8 or newer";
+            if (!RecentEnough)
+                return "Wi-Fi Aware needs Android 10 or newer to carry anything";
 
             if (Ctx.PackageManager?.HasSystemFeature(global::Android.Content.PM.PackageManager.FeatureWifiAware) != true)
                 return "this phone does not have Wi-Fi Aware — most mid-range chipsets leave it out";
@@ -131,13 +190,13 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     /// inviting them to try is a lie with a friendly tone.
     /// </summary>
     public bool IsFixable =>
-        OperatingSystem.IsAndroidVersionAtLeast(26) &&
+        RecentEnough &&
         Ctx.PackageManager?.HasSystemFeature(global::Android.Content.PM.PackageManager.FeatureWifiAware) == true &&
         !IsAvailable;
 
     /// <inheritdoc />
     public bool NeedsPermission =>
-        OperatingSystem.IsAndroidVersionAtLeast(26) &&
+        RecentEnough &&
         Ctx.PackageManager?.HasSystemFeature(global::Android.Content.PM.PackageManager.FeatureWifiAware) == true &&
         !RadioPermissions.NearbyWifi;
 
@@ -156,7 +215,7 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
 
     public bool IsLinked => !_peers.IsEmpty;
 
-    public string? PeerTag => _peers.Keys.FirstOrDefault();
+    public string? PeerTag => _peers.First;
 
     public event Action<string>? PeerLinked;
     public event Action<string, byte[]>? DataReceived;
@@ -167,6 +226,12 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
         global::Android.Util.Log.Info("AetherAware", m);
         _logger.LogInformation("{M}", m);
         Status?.Invoke(m);
+    }
+
+    /// <summary>Cancelled when the radio is stopped: every dial, accept, read and pending retry watches it.</summary>
+    private CancellationToken Lifetime
+    {
+        get { lock (_gate) return _lifetime.Token; }
     }
 
     // ── Bring-up ──────────────────────────────────────────────────────────────
@@ -180,6 +245,12 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     /// means whichever one comes up second finds the first, with nobody having to decide a role — the
     /// exact thing Wi-Fi Direct forces and Aware does not.
     /// </para>
+    ///
+    /// <para>
+    /// Called again and again: the mesh asks a radio that is not linked to link, and asks every radio
+    /// to meet each new person. One attach at a time; a call while attaching or attached asks again
+    /// only for the peers that were found and have no data path, and attaches nothing.
+    /// </para>
     /// </summary>
     public void Link()
     {
@@ -189,37 +260,83 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
             return;
         }
 
+        if (!_attach.TryBegin(out var attempt))
+        {
+            AskAgainForFoundPeers();
+            return;
+        }
+
         try
         {
             var manager = (WifiAwareManager?)Ctx.GetSystemService(Context.WifiAwareService);
-            if (manager is null) { L("no Wi-Fi Aware service"); return; }
+            if (manager is null)
+            {
+                _attach.Failed(attempt);
+                L("no Wi-Fi Aware service");
+                return;
+            }
 
-            _connectivity = (ConnectivityManager?)Ctx.GetSystemService(Context.ConnectivityService);
-            manager.Attach(new Attached(this), new Handler(Looper.MainLooper!));
+            _connectivity ??= (ConnectivityManager?)Ctx.GetSystemService(Context.ConnectivityService);
+            manager.Attach(new Attached(this, attempt), new Handler(Looper.MainLooper!));
             L("attaching to the Aware cluster");
         }
         catch (Exception ex)
         {
+            _attach.Failed(attempt);
             L("could not attach: " + ex.Message);
         }
     }
 
-    private sealed class Attached(AndroidWifiAwareTransportService radio) : AttachCallback
+    private sealed class Attached(AndroidWifiAwareTransportService radio, int attempt) : AttachCallback
     {
-        public override void OnAttached(WifiAwareSession session)
+        public override void OnAttached(WifiAwareSession? session)
         {
-            radio._session = session;
+            if (session is null)
+            {
+                if (radio._attach.Failed(attempt)) radio.L("Android attached without a session; the next link tries again");
+                return;
+            }
+
+            // The answer to an attach that was stopped since belongs to nobody: closed, never kept.
+            if (!radio._attach.Attached(attempt) || !radio.Keep(attempt, () => radio._session = session))
+            {
+                try { session.Close(); } catch { /* already closed */ }
+                return;
+            }
+
             radio.L("attached");
-            radio.PublishAndSubscribe(session);
+            radio.PublishAndSubscribe(session, attempt);
         }
 
         public override void OnAttachFailed()
         {
-            radio.L("the Aware cluster refused the attach");
+            if (radio._attach.Failed(attempt)) radio.L("the Aware cluster refused the attach; the next link tries again");
+        }
+
+        public override void OnAwareSessionTerminated() => radio.SessionEnded(attempt, "attached");
+    }
+
+    /// <summary>
+    /// Keep a session handed back by Android, if it answers the attach that is current. Under the lock a
+    /// teardown takes, so a session is either kept before the teardown (which then closes it) or refused
+    /// after it (and the caller closes it): never kept by a radio that has already let go.
+    /// </summary>
+    private bool Keep(int attempt, Action keep)
+    {
+        lock (_gate)
+        {
+            if (_disposed || !_attach.IsCurrent(attempt)) return false;
+            keep();
+            return true;
         }
     }
 
-    private void PublishAndSubscribe(WifiAwareSession session)
+    private DiscoverySession? Session(bool listen)
+    {
+        lock (_gate) return listen ? _publish : (DiscoverySession?)_subscribe;
+    }
+
+    private void PublishAndSubscribe(WifiAwareSession session, int attempt)
     {
         try
         {
@@ -235,14 +352,14 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
                     .SetServiceName(ServiceName)!
                     .SetServiceSpecificInfo(info)!
                     .Build()!,
-                new Published(this),
+                new Published(this, attempt),
                 handler);
 
             session.Subscribe(
                 new SubscribeConfig.Builder()
                     .SetServiceName(ServiceName)!
                     .Build()!,
-                new Subscribed(this),
+                new Subscribed(this, attempt),
                 handler);
         }
         catch (Exception ex)
@@ -251,56 +368,134 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
         }
     }
 
-    private sealed class Published(AndroidWifiAwareTransportService radio) : DiscoverySessionCallback
+    private sealed class Published(AndroidWifiAwareTransportService radio, int attempt) : DiscoverySessionCallback
     {
         public override void OnPublishStarted(PublishDiscoverySession session)
         {
-            radio._publish = session;
+            if (!radio.Keep(attempt, () => radio._publish = session))
+            {
+                try { session.Close(); } catch { /* already closed */ }
+                return;
+            }
+
             radio.L("publishing " + ServiceName);
         }
 
         /// <summary>
-        /// A subscriber said hello. The publisher is the one that listens on the data path, so this is
-        /// where the server side comes up — and it comes up per peer, because Aware links are
-        /// many-to-many and each one is its own network.
+        /// A subscriber said hello. The publisher is the side that listens, so this is where its half of
+        /// the data path is asked for — per peer, because Aware links are many-to-many and each one is
+        /// its own network. A peer that says hello again while its path is asked for or up gets the path
+        /// it already has.
         /// </summary>
-        public override void OnMessageReceived(PeerHandle peerHandle, byte[]? message)
-            => radio.OpenDataPath(radio._publish, peerHandle, listen: true);
+        public override void OnMessageReceived(PeerHandle? peerHandle, byte[]? message)
+        {
+            if (peerHandle is not null)
+                radio.OpenDataPath(radio.Session(listen: true), peerHandle, listen: true, attempt, retries: 0);
+        }
+
+        public override void OnSessionConfigFailed() => radio.L("Android would not start publishing " + ServiceName);
+
+        public override void OnSessionTerminated() => radio.SessionEnded(attempt, "publishing");
     }
 
-    private sealed class Subscribed(AndroidWifiAwareTransportService radio) : DiscoverySessionCallback
+    private sealed class Subscribed(AndroidWifiAwareTransportService radio, int attempt) : DiscoverySessionCallback
     {
         public override void OnSubscribeStarted(SubscribeDiscoverySession session)
         {
-            radio._subscribe = session;
+            if (!radio.Keep(attempt, () => radio._subscribe = session))
+            {
+                try { session.Close(); } catch { /* already closed */ }
+                return;
+            }
+
             radio.L("looking for " + ServiceName);
         }
 
-        /// <summary>
-        /// Found one. A message has to go out before a data path can be requested: Aware will not give
-        /// the publisher a peer handle for us until it has heard from us, and without that handle it
-        /// cannot accept the network we are about to ask for.
-        /// </summary>
         public override void OnServiceDiscovered(
-            PeerHandle peerHandle, byte[]? serviceSpecificInfo, IList<byte[]>? matchFilter)
+            PeerHandle? peerHandle, byte[]? serviceSpecificInfo, IList<byte[]>? matchFilter)
         {
+            if (peerHandle is null) return;
+
             var who = serviceSpecificInfo is { Length: > 0 }
                 ? System.Text.Encoding.UTF8.GetString(serviceSpecificInfo)
                 : "someone";
 
             radio.L("found " + who);
+            radio.Discovered(peerHandle, attempt);
+        }
 
-            try { radio._subscribe?.SendMessage(peerHandle, 1, System.Text.Encoding.UTF8.GetBytes(radio._address())); }
-            catch (Exception ex) { radio.L("could not greet the peer: " + ex.Message); }
+        public override void OnMessageSendFailed(int messageId)
+            => radio.L($"hello {messageId} did not reach the peer; its side of the data path waits for one that does");
 
-            radio.OpenDataPath(radio._subscribe, peerHandle, listen: false);
+        /// <summary>
+        /// The peer is out of sight, which Android 12 and newer report. It leaves the found list, so a later
+        /// link does not ask again for a handle that leads nowhere; when it comes back it is found again.
+        /// </summary>
+        public override void OnServiceLost(PeerHandle? peerHandle, int reason)
+        {
+            if (peerHandle is not null) radio.LostSight(peerHandle, attempt);
+        }
+
+        public override void OnSessionConfigFailed() => radio.L("Android would not start looking for " + ServiceName);
+
+        public override void OnSessionTerminated() => radio.SessionEnded(attempt, "looking");
+    }
+
+    private void Discovered(PeerHandle peer, int attempt)
+    {
+        if (_disposed || !_attach.IsCurrent(attempt)) return;
+
+        _found[PathKey(peer, listen: false)] = new FoundPeer(peer, attempt);
+        AskForPath(peer, attempt, retries: 0);
+    }
+
+    private void LostSight(PeerHandle peer, int attempt)
+    {
+        if (!_attach.IsCurrent(attempt)) return;
+
+        var key = PathKey(peer, listen: false);
+        if (_found.TryRemove(key, out _)) L($"lost sight of a peer ({key})");
+    }
+
+    /// <summary>
+    /// The subscriber's half of a data path: say hello, then ask for the network.
+    ///
+    /// <para>
+    /// The hello has to go first. Aware gives the publisher a handle for us only once it has heard from
+    /// us, and without that handle it cannot accept the network we are about to ask for. It is said
+    /// again on every retry, because a publisher whose path went away let its own request go with it
+    /// and waits to hear from us again.
+    /// </para>
+    /// </summary>
+    private void AskForPath(PeerHandle peer, int attempt, int retries)
+    {
+        if (_disposed || !_attach.IsCurrent(attempt)) return;
+        if (_paths.Contains(PathKey(peer, listen: false))) return;
+        if (Session(listen: false) is not { } session) return;
+
+        var hello = Interlocked.Increment(ref _hellos);
+        try { session.SendMessage(peer, hello, System.Text.Encoding.UTF8.GetBytes(_address())); }
+        catch (Exception ex) { L("could not greet the peer: " + ex.Message); }
+
+        OpenDataPath(session, peer, listen: false, attempt, retries);
+    }
+
+    private void AskAgainForFoundPeers()
+    {
+        foreach (var (key, found) in _found)
+        {
+            if (_attach.IsCurrent(found.Attempt) && !_paths.Contains(key))
+                AskForPath(found.Peer, found.Attempt, retries: 0);
         }
     }
+
+    private static string PathKey(PeerHandle peer, bool listen) =>
+        (listen ? "publish:" : "subscribe:") + peer.GetHashCode();
 
     // ── The data path ─────────────────────────────────────────────────────────
 
     /// <summary>
-    /// Ask Android for an Aware network to this peer, and put a socket on it.
+    /// Ask Android for an Aware network to this peer, in this role.
     ///
     /// <para>
     /// Discovery and data are separate in Aware, which is the part that surprises people: finding a
@@ -308,137 +503,472 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     /// requested here, and it is its own private network per peer rather than anything the phone's
     /// ordinary Wi-Fi knows about.
     /// </para>
+    ///
+    /// <para>
+    /// Open, and with no port: naming one is what Android refused on every request before (see
+    /// <see cref="TcpPort"/>). One request per peer and role; a repeated hello or a peer found twice
+    /// gets the request already outstanding.
+    /// </para>
     /// </summary>
-    private void OpenDataPath(DiscoverySession? session, PeerHandle peer, bool listen)
+    private void OpenDataPath(DiscoverySession? session, PeerHandle peer, bool listen, int attempt, int retries)
     {
-        if (_disposed || session is null || _connectivity is null) return;
+        if (_disposed || session is null || _connectivity is not { } connectivity || !_attach.IsCurrent(attempt))
+            return;
+
+        var key = PathKey(peer, listen);
+        var path = new DataPath(this, key, peer, listen, attempt, retries);
+        if (!_paths.TryAdd(key, path)) return;
 
         try
         {
-            var builder = new WifiAwareNetworkSpecifier.Builder(session, peer);
-
-            // The publisher listens, so it names the port; the subscriber does not, and naming one
-            // there makes Android reject the request outright.
-            if (listen) builder.SetPort(TcpPort);
-
             var request = new NetworkRequest.Builder()
                 .AddTransportType(global::Android.Net.TransportType.WifiAware)!
-                .SetNetworkSpecifier(builder.Build()!)!
+                .SetNetworkSpecifier(new WifiAwareNetworkSpecifier.Builder(session, peer).Build()!)!
                 .Build()!;
 
-            _networkCallback = new NetworkUp(this, listen);
-            _connectivity.RequestNetwork(request, _networkCallback);
-            L(listen ? "waiting for a data path" : "asking for a data path");
+            connectivity.RequestNetwork(request, path, RequestTimeoutMs);
         }
         catch (Exception ex)
         {
-            L("could not set up the data path: " + ex.Message);
-        }
-    }
-
-    private sealed class NetworkUp(AndroidWifiAwareTransportService radio, bool listen)
-        : ConnectivityManager.NetworkCallback
-    {
-        public override void OnCapabilitiesChanged(Network network, NetworkCapabilities capabilities)
-        {
-            // The address to connect to lives in the capabilities, not in the network — this callback
-            // is the only place it is ever handed over, which is why the connect happens here rather
-            // than in OnAvailable.
-            if (listen) { _ = radio.ListenAsync(); return; }
-
-            if (capabilities.TransportInfo is not WifiAwareNetworkInfo info) return;
-            if (info.PeerIpv6Addr is not { } address) return;
-
-            _ = radio.ConnectAsync(network, address, info.Port);
+            _paths.TryRemove(key, path);
+            L($"could not ask for the data path {key}: {ex.Message}");
+            if (!listen) RetryLater(path, linkedFor: null);
+            return;
         }
 
-        public override void OnLost(Network network) => radio.L("the data path went away");
+        // A teardown that ran while the request was being made has already emptied the book, so it
+        // cannot release this one: release it here instead.
+        if (_disposed || !_attach.IsCurrent(attempt))
+        {
+            if (_paths.TryRemove(key, path)) Release(path);
+            return;
+        }
+
+        L(listen ? $"waiting for the data path {key}"
+                 : $"asking for the data path {key}" + (retries > 0 ? $" (retry {retries})" : ""));
     }
 
-    private async Task ListenAsync()
+    /// <summary>
+    /// One data path asked for: to one peer, in one role, with the callback Android reports it on. It is
+    /// let go exactly once, by whichever comes first of its loss, its failure, the end of its connection
+    /// or a teardown.
+    /// </summary>
+    private sealed class DataPath(AndroidWifiAwareTransportService radio, string key, PeerHandle peer,
+        bool listen, int attempt, int retries) : ConnectivityManager.NetworkCallback
     {
-        if (_server is not null) return;
+        public string Key { get; } = key;
+        public PeerHandle Peer { get; } = peer;
+        public bool Listen { get; } = listen;
+        public int Attempt { get; } = attempt;
+        public int Retries { get; } = retries;
 
-        try
+        /// <summary>Cancelled when the path is let go, which ends the dial or the connection running over it.</summary>
+        public CancellationTokenSource Gone { get; } = new();
+
+        /// <summary>The peer's address on this path once Android has said it, so losing the path can close what it carried.</summary>
+        public byte[]? PeerAddress { get; set; }
+
+        /// <summary>When a connection over this path finished its handshake, as a <see cref="Stopwatch"/> timestamp.</summary>
+        public long? LinkedAt { get; set; }
+
+        public override void OnCapabilitiesChanged(Network network, NetworkCapabilities networkCapabilities)
+            => radio.PathUp(this, network, networkCapabilities);
+
+        public override void OnLost(Network network) => radio.PathGone(this, "the data path went away");
+
+        public override void OnUnavailable() => radio.PathGone(this, "Android could not bring the data path up");
+    }
+
+    private void PathUp(DataPath path, Network network, NetworkCapabilities capabilities)
+    {
+        if (_disposed || !_attach.IsCurrent(path.Attempt))
         {
-            _server = new TcpListener(IPAddress.IPv6Any, TcpPort);
-            _server.Server.DualMode = true;
-            _server.Start();
-            L("listening on " + TcpPort);
+            // Reported after a teardown that could not reach it: nobody else will let it go.
+            if (_paths.TryRemove(path.Key, path)) Release(path);
+            else Unregister(path);
+            return;
+        }
 
-            while (!_disposed)
+        var info = AwareInfo(capabilities);
+        if (path.PeerAddress is null && info?.PeerIpv6Addr?.GetAddress() is { Length: 16 } peerAddress)
+            path.PeerAddress = peerAddress;
+
+        // Capabilities are announced again whenever anything about the network changes, so this runs
+        // many times per path. The first claim does the work; every later one finds the path taken.
+        if (!_paths.TryClaim(path.Key, path)) return;
+
+        if (path.Listen)
+        {
+            // The publisher's side has nothing to dial: the subscriber dials in, so the listener has to be there.
+            L($"the data path {path.Key} is up");
+            EnsureListening();
+            return;
+        }
+
+        if (info?.PeerIpv6Addr is not { } address)
+        {
+            // Up, but not yet saying where the peer is. A later announcement will.
+            _paths.Unclaim(path.Key, path);
+            return;
+        }
+
+        L($"the data path {path.Key} is up");
+        _ = Task.Run(() => ConnectAsync(path, network, address, info.Port));
+    }
+
+    /// <summary>
+    /// The Aware details of a network: where the peer is and what port it advertised. Handed over as the
+    /// interface <c>TransportInfo</c>, so it is cast the Java way should the wrapper not be the class itself.
+    /// </summary>
+    private static WifiAwareNetworkInfo? AwareInfo(NetworkCapabilities capabilities)
+    {
+        var transport = capabilities.TransportInfo;
+        if (transport is WifiAwareNetworkInfo info) return info;
+
+        try { return transport?.JavaCast<WifiAwareNetworkInfo>(); }
+        catch (Exception) { return null; }
+    }
+
+    private void PathGone(DataPath path, string why)
+    {
+        // Loss and failure can both be reported, and a teardown or a finished connection may have let the
+        // path go already. Only the call that still finds it in the book does the work.
+        if (!_paths.TryRemove(path.Key, path)) return;
+
+        L($"{why} ({path.Key})");
+        Release(path);
+
+        if (!path.Listen && !_disposed && _attach.IsCurrent(path.Attempt))
+            RetryLater(path, LinkedFor(path));
+    }
+
+    private static TimeSpan? LinkedFor(DataPath path) =>
+        path.LinkedAt is { } at ? Stopwatch.GetElapsedTime(at) : null;
+
+    /// <summary>
+    /// Let a path go: its dial or connection stopped, its request released, and the connections that
+    /// came in over it closed.
+    /// </summary>
+    private void Release(DataPath path)
+    {
+        try { path.Gone.Cancel(); } catch (ObjectDisposedException) { /* already let go */ }
+        Unregister(path);
+
+        // A connection the listener accepted does not know which path it came over; the peer's address on
+        // the path does. Only inbound ones: the dialled connection over a path is closed by its own token,
+        // and two phones' paths to each other can share an address, so closing outbound ones by address
+        // would close the other path's link too.
+        if (path.Listen && path.PeerAddress is { } peer)
+        {
+            foreach (var link in _links.Keys)
             {
-                var client = await _server.AcceptTcpClientAsync().ConfigureAwait(false);
-                _ = Task.Run(() => HandleSocketAsync(client));
+                if (link.Inbound && link.Remote is { } remote && remote.AsSpan().SequenceEqual(peer))
+                    link.Close();
             }
         }
-        catch (Exception ex) when (!_disposed)
+    }
+
+    private void Unregister(DataPath path)
+    {
+        try { _connectivity?.UnregisterNetworkCallback(path); }
+        catch (Exception)
         {
-            L("stopped listening: " + ex.Message);
+            // Already released. Android releases a request itself when it reports it unavailable, and a
+            // teardown may have got there first.
         }
     }
 
     /// <summary>
-    /// Connect to the peer over the Aware network.
-    ///
-    /// <para>
-    /// Two things here are easy to get wrong and would each fail in a way that looks like a dead
-    /// radio.
-    /// </para>
-    ///
-    /// <para>
-    /// First, the address is <b>link-local IPv6</b>, and a link-local address is meaningless without
-    /// its scope — the same <c>fe80::</c> address exists on every interface. Android hands it over as
-    /// an <c>Inet6Address</c> carrying the scope id, so the address is rebuilt from its raw bytes and
-    /// that id rather than parsed from a string; the string form ends in something like
-    /// <c>%aware_data0</c>, which .NET cannot parse at all.
-    /// </para>
-    ///
-    /// <para>
-    /// Second, the socket has to go out on the Aware network rather than whatever the phone considers
-    /// default. <c>Network.BindSocket</c> takes a Java socket and cannot be handed a .NET one, so the
-    /// process is bound for the length of the connect and put back afterwards. Process-wide is a
-    /// blunter instrument than per-socket and the window is deliberately as small as possible: the
-    /// connect only, never the conversation that follows.
-    /// </para>
+    /// Ask again for a subscriber's path that failed or went away, after a pause that grows, a bounded
+    /// number of times (<see cref="WifiAwareRetry"/>).
     /// </summary>
-    private async Task ConnectAsync(Network network, Java.Net.InetAddress address, int port)
+    private void RetryLater(DataPath path, TimeSpan? linkedFor)
     {
-        var raw = address.GetAddress();
-        if (raw is null) return;
+        var retry = WifiAwareRetry.Next(path.Retries, linkedFor);
+        if (WifiAwareRetry.Delay(retry) is not { } delay)
+        {
+            L($"stopped asking for {path.Key} after {path.Retries} retries; it is asked for again when it is found again or the radio is linked again");
+            return;
+        }
 
-        var scope = address is Java.Net.Inet6Address v6 ? v6.ScopeId : 0;
-        var peer = new IPAddress(raw, scope);
+        var lifetime = Lifetime;
+        L($"asking again for {path.Key} in {delay.TotalSeconds:0} s");
+        _ = Task.Run(async () =>
+        {
+            try { await Task.Delay(delay, lifetime).ConfigureAwait(false); }
+            catch (System.OperationCanceledException) { return; }
 
-        var client = new TcpClient(AddressFamily.InterNetworkV6);
-        var bound = false;
+            AskForPath(path.Peer, path.Attempt, retry);
+        });
+    }
 
+    private void EnsureListening()
+    {
+        TcpListener server;
+        CancellationToken lifetime;
+        string? failed = null;
+
+        lock (_gate)
+        {
+            if (_server is not null || _disposed) return;
+
+            server = new TcpListener(IPAddress.IPv6Any, TcpPort);
+            try
+            {
+                server.Server.DualMode = true;
+                server.Start();
+                _server = server;
+            }
+            catch (Exception ex)
+            {
+                // Left unset, so the next path that comes up tries again. A listener that failed once used to
+                // block every later one, and the radio could never be reached again.
+                try { server.Stop(); } catch { /* never started */ }
+                failed = ex.Message;
+            }
+
+            lifetime = _lifetime.Token;
+        }
+
+        if (failed is not null)
+        {
+            L($"could not listen on {TcpPort}: {failed}");
+            return;
+        }
+
+        L("listening on " + TcpPort);
+        _ = AcceptAsync(server, lifetime);
+    }
+
+    private async Task AcceptAsync(TcpListener server, CancellationToken lifetime)
+    {
         try
         {
-            bound = _connectivity?.BindProcessToNetwork(network) ?? false;
-            if (!bound) L("could not bind to the Aware network — trying anyway");
-
-            await client.ConnectAsync(peer, port).ConfigureAwait(false);
-            L("connected to " + peer);
+            while (!lifetime.IsCancellationRequested)
+            {
+                var client = await server.AcceptTcpClientAsync(lifetime).ConfigureAwait(false);
+                _ = Task.Run(() => HandleSocketAsync(client, path: null, inbound: true, lifetime));
+            }
         }
-        catch (Exception ex) when (!_disposed)
+        catch (Exception ex) when (!lifetime.IsCancellationRequested)
         {
-            L("could not connect: " + ex.Message);
-            client.Dispose();
-            return;
+            L("stopped listening: " + ex.Message);
+        }
+        catch
+        {
+            // Stopped.
         }
         finally
         {
-            // Put the process back whatever happened. Leaving it bound would send every other
-            // connection this app makes down a private Aware network, which is a far worse failure
-            // than the one being handled.
-            if (bound)
+            // Let the next path that comes up listen again.
+            lock (_gate)
             {
-                try { _connectivity?.BindProcessToNetwork(null); } catch { /* nothing to restore */ }
+                if (ReferenceEquals(_server, server)) _server = null;
             }
+
+            try { server.Stop(); } catch { /* already stopped */ }
+        }
+    }
+
+    /// <summary>
+    /// Dial the peer over the data path, a few times, then hold the connection until it ends; then let
+    /// the path go and ask for it again.
+    /// </summary>
+    private async Task ConnectAsync(DataPath path, Network network, Java.Net.InetAddress address, int advertised)
+    {
+        if (!WifiAwarePort.TryResolve(advertised, TcpPort, out var port, out var problem))
+        {
+            // Not asked for again: the peer would report the same number every time.
+            L($"not dialling over {path.Key}: {problem}");
+            if (_paths.TryRemove(path.Key, path)) Release(path);
+            return;
         }
 
-        await HandleSocketAsync(client).ConfigureAwait(false);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(path.Gone.Token, Lifetime);
+        TcpClient? client = null;
+
+        try
+        {
+            if (PeerEndpoint(network, address) is not { } peer)
+            {
+                L($"not dialling over {path.Key}: Android gave no usable address for the peer");
+            }
+            else
+            {
+                for (var attempt = 1; attempt <= ConnectAttempts && client is null; attempt++)
+                {
+                    if (attempt > 1) await Task.Delay(TimeSpan.FromSeconds(attempt - 1), stop.Token).ConfigureAwait(false);
+                    client = await DialAsync(network, peer, port, attempt, stop.Token).ConfigureAwait(false);
+                }
+
+                if (client is not null)
+                    await HandleSocketAsync(client, path, inbound: false, stop.Token).ConfigureAwait(false);
+            }
+        }
+        catch (Exception) when (stop.IsCancellationRequested)
+        {
+            // The path or the radio went away mid-dial, and whatever let it go has already tidied up.
+            return;
+        }
+        catch (Exception ex)
+        {
+            L($"dialling over {path.Key} failed: {ex.Message}");
+        }
+
+        // The connection ended, or never started. Let the path go, so Android takes its network down, and
+        // ask for it again.
+        if (!stop.IsCancellationRequested && _paths.TryRemove(path.Key, path))
+        {
+            L(client is null
+                ? $"gave up dialling over {path.Key}"
+                : $"the connection over {path.Key} ended");
+            Release(path);
+            RetryLater(path, LinkedFor(path));
+        }
+    }
+
+    /// <summary>
+    /// One connect, on the Aware network, within <see cref="ConnectTimeout"/>.
+    ///
+    /// <para>
+    /// The socket has to go out on the Aware network rather than whatever the phone considers default.
+    /// <c>Network.BindSocket</c> has no overload for a .NET socket, but it has one for a file descriptor,
+    /// and on Android a .NET socket is one: a duplicate of the descriptor is handed over, binding marks the
+    /// socket the duplicate shares, and the duplicate is closed again. Only this socket moves. Binding the
+    /// whole process instead, which this radio used to do, sends every other connection the service makes
+    /// while it lasts down the Aware network too, so that is kept as the fallback for a phone that refuses
+    /// the first way.
+    /// </para>
+    /// </summary>
+    private async Task<TcpClient?> DialAsync(Network network, IPAddress peer, int port, int attempt, CancellationToken stop)
+    {
+        var client = new TcpClient(AddressFamily.InterNetworkV6);
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            timeout.CancelAfter(ConnectTimeout);
+
+            if (TryBindSocket(network, client.Client, out var why))
+            {
+                await client.ConnectAsync(peer, port, timeout.Token).ConfigureAwait(false);
+            }
+            else
+            {
+                L($"could not put the socket on the Aware network ({why}); binding the process for the connect instead");
+                await ConnectBoundAsync(network, client, peer, port, timeout.Token).ConfigureAwait(false);
+            }
+
+            L($"connected to {peer} port {port}");
+            return client;
+        }
+        catch (Exception ex) when (!stop.IsCancellationRequested)
+        {
+            client.Dispose();
+            var reason = ex is System.OperationCanceledException
+                ? $"no answer within {ConnectTimeout.TotalSeconds:0} s"
+                : ex.Message;
+            L($"could not connect to {peer} port {port} (try {attempt} of {ConnectAttempts}): {reason}");
+            return null;
+        }
+        catch
+        {
+            client.Dispose();
+            throw;
+        }
+    }
+
+    private static bool TryBindSocket(Network network, Socket socket, [NotNullWhen(false)] out string? why)
+    {
+        ParcelFileDescriptor? duplicate = null;
+        try
+        {
+            duplicate = ParcelFileDescriptor.FromFd((int)socket.Handle)!;
+            network.BindSocket(duplicate.FileDescriptor!);
+            why = null;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            why = ex.Message;
+            return false;
+        }
+        finally
+        {
+            // The duplicate only: the socket itself stays open, and stays bound.
+            try { duplicate?.Close(); } catch { /* already closed */ }
+            duplicate?.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// The fallback: bind the whole process to the Aware network for the length of one connect.
+    ///
+    /// <para>
+    /// Every socket the service opens while the process is bound goes down the Aware network, so the
+    /// window is one bounded connect, connects take turns at it, and whatever binding the process had
+    /// before is put back afterwards, whatever happened.
+    /// </para>
+    /// </summary>
+    private async Task ConnectBoundAsync(Network network, TcpClient client, IPAddress peer, int port, CancellationToken token)
+    {
+        var connectivity = _connectivity ?? throw new InvalidOperationException("no connectivity service");
+
+        await ProcessBinding.WaitAsync(token).ConfigureAwait(false);
+        var bound = false;
+        Network? before = null;
+        try
+        {
+            before = connectivity.BoundNetworkForProcess;
+            bound = connectivity.BindProcessToNetwork(network);
+            if (!bound) L("could not bind the process to the Aware network either; trying anyway");
+
+            await client.ConnectAsync(peer, port, token).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (bound)
+            {
+                try { connectivity.BindProcessToNetwork(before); }
+                catch (Exception ex) { L("could not put the process's network back: " + ex.Message); }
+            }
+
+            ProcessBinding.Release();
+        }
+    }
+
+    /// <summary>
+    /// The peer's address as .NET needs it: link-local IPv6 with its scope.
+    ///
+    /// <para>
+    /// A link-local address is meaningless without its scope, because the same <c>fe80::</c> address
+    /// exists on every interface. Android hands it over as an <c>Inet6Address</c> carrying the scope id,
+    /// so the address is rebuilt from its raw bytes and that id rather than parsed from a string; the
+    /// string form ends in something like <c>%aware_data0</c>, which .NET cannot parse at all. Should the
+    /// id be missing, the interface the network's link properties name gives it back.
+    /// </para>
+    /// </summary>
+    private IPAddress? PeerEndpoint(Network network, Java.Net.InetAddress address)
+    {
+        var raw = address.GetAddress();
+        if (raw is not { Length: 16 }) return null;
+
+        long scope = address is Java.Net.Inet6Address v6 ? v6.ScopeId : 0;
+        if (scope == 0)
+        {
+            try
+            {
+                if (_connectivity?.GetLinkProperties(network)?.InterfaceName is { } name)
+                    scope = Java.Net.NetworkInterface.GetByName(name)?.Index ?? 0;
+            }
+            catch (Exception ex)
+            {
+                L("could not read the Aware interface for the peer's scope: " + ex.Message);
+            }
+
+            if (scope == 0) L("the peer's link-local address came without a scope, and none could be found");
+        }
+
+        return new IPAddress(raw, scope);
     }
 
     /// <summary>
@@ -447,43 +977,133 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     /// <para>
     /// Both announce a rotating wire address first and let identity arrive later inside the session.
     /// Keeping them identical means a link is a link whichever radio carried it, and the layers above
-    /// never learn which one they are on.
+    /// never learn which one they are on. The address is not proof of anybody: who is on the other end
+    /// is settled inside the session, never by this hello.
     /// </para>
     /// </summary>
-    private async Task HandleSocketAsync(TcpClient client)
+    private async Task HandleSocketAsync(TcpClient client, DataPath? path, bool inbound, CancellationToken token)
     {
-        var stream = client.GetStream();
-        await WriteFrameAsync(stream, System.Text.Encoding.UTF8.GetBytes("ERID:" + _address())).ConfigureAwait(false);
-
+        KeepAlive(client.Client);
+        var link = new PeerLink(client, client.GetStream(), RemoteAddress(client), inbound);
+        _links[link] = 0;
         string? peer = null;
+
         try
         {
-            while (!_disposed)
+            using var closeWhenGone = token.Register(link.Close);
+
+            // Inside the try, so a hello that cannot be written still closes the socket rather than leaking it.
+            await link.WriteAsync(System.Text.Encoding.UTF8.GetBytes("ERID:" + _address())).ConfigureAwait(false);
+
+            while (!token.IsCancellationRequested)
             {
-                var frame = await ReadFrameAsync(stream).ConfigureAwait(false);
+                var frame = await ReadFrameAsync(link.Stream).ConfigureAwait(false);
                 if (frame is null) break;
 
                 if (peer is null && frame.Length > 5 &&
                     System.Text.Encoding.UTF8.GetString(frame, 0, 5) == "ERID:")
                 {
                     peer = System.Text.Encoding.UTF8.GetString(frame, 5, frame.Length - 5);
-                    _peers[peer] = new PeerLink(client, stream);
-                    L("linked with " + peer);
+                    var replaced = _peers.Set(peer, link);
+                    if (path is not null) path.LinkedAt = Stopwatch.GetTimestamp();
+                    L(replaced is null ? "linked with " + peer : $"linked with {peer} again, on a newer connection");
                     PeerLinked?.Invoke(peer);
                     continue;
                 }
 
-                if (peer is not null) DataReceived?.Invoke(peer, frame);
+                if (peer is null) continue;
+
+                var count = link.Received();
+                if (count <= 3 || count % 100 == 0) L($"◀ frame {count} from {peer}, {frame.Length}B");
+                DataReceived?.Invoke(peer, frame);
             }
+
+            if (!token.IsCancellationRequested) L($"the connection to {peer ?? "a peer"} ended");
         }
-        catch (Exception ex) when (!_disposed)
+        catch (Exception ex) when (!token.IsCancellationRequested)
         {
-            _logger.LogDebug(ex, "Wi-Fi Aware socket closed");
+            L($"the connection to {peer ?? "a peer"} closed: {ex.Message}");
+        }
+        catch
+        {
+            // Stopped, or its path went away; whatever let it go has said so.
         }
         finally
         {
-            if (peer is not null) _peers.TryRemove(peer, out _);
-            client.Dispose();
+            _links.TryRemove(link, out _);
+
+            // Only this connection's own entry. A newer connection to the same peer may have replaced it,
+            // and taking that one out would leave a live link unused and the peer looking gone.
+            if (peer is not null && _peers.RemoveIfCurrent(peer, link)) L("no longer linked with " + peer);
+
+            link.Close();
+        }
+    }
+
+    /// <summary>
+    /// Have TCP notice a peer that vanished without a word in about half a minute, rather than never.
+    /// Android normally reports a lost data path, but a socket that is only reading learns nothing
+    /// otherwise, and the peer would go on looking linked.
+    /// </summary>
+    private static void KeepAlive(Socket socket)
+    {
+        try
+        {
+            socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.KeepAlive, true);
+            socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveTime, 15);
+            socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveInterval, 5);
+            socket.SetSocketOption(SocketOptionLevel.Tcp, SocketOptionName.TcpKeepAliveRetryCount, 3);
+        }
+        catch (Exception)
+        {
+            // A backstop only; the link works without it.
+        }
+    }
+
+    private static byte[]? RemoteAddress(TcpClient client)
+    {
+        try { return (client.Client.RemoteEndPoint as IPEndPoint)?.Address.GetAddressBytes(); }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>
+    /// One connection over an Aware data path, and the lock that keeps frames on it whole.
+    ///
+    /// <para>
+    /// A frame is a length followed by a payload, written with separate awaits. Two sends at once
+    /// interleave those writes, and the far side reads a length out of the middle of somebody else's
+    /// payload and drops the connection. The Wi-Fi Direct radio found that out under attachments; this
+    /// one had no lock at all.
+    /// </para>
+    /// </summary>
+    private sealed class PeerLink(TcpClient client, NetworkStream stream, byte[]? remote, bool inbound)
+    {
+        private readonly SemaphoreSlim _write = new(1, 1);
+        private long _sent;
+        private long _received;
+
+        public NetworkStream Stream { get; } = stream;
+
+        /// <summary>The peer's address on the socket.</summary>
+        public byte[]? Remote { get; } = remote;
+
+        /// <summary>Accepted by the listener, rather than dialled.</summary>
+        public bool Inbound { get; } = inbound;
+
+        public async Task WriteAsync(byte[] payload)
+        {
+            await _write.WaitAsync().ConfigureAwait(false);
+            try { await WriteFrameAsync(Stream, payload).ConfigureAwait(false); }
+            finally { _write.Release(); }
+        }
+
+        public long Sent() => Interlocked.Increment(ref _sent);
+
+        public long Received() => Interlocked.Increment(ref _received);
+
+        public void Close()
+        {
+            try { client.Dispose(); } catch { /* already closed */ }
         }
     }
 
@@ -491,16 +1111,24 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
 
     public async Task<bool> SendAsync(byte[] data)
     {
-        if (PeerTag is not { } peer || !_peers.TryGetValue(peer, out var link)) return false;
+        if (_peers.First is not { } peer || !_peers.TryGet(peer, out var link)) return false;
 
         try
         {
-            await WriteFrameAsync(link.Stream, data).ConfigureAwait(false);
+            await link.WriteAsync(data).ConfigureAwait(false);
+
+            // Counted, and said now and then, because a packet that leaves one phone and never appears on
+            // the other is otherwise indistinguishable from one that was never sent.
+            var count = link.Sent();
+            if (count <= 3 || count % 100 == 0) L($"▶ frame {count} to {peer}, {data.Length}B");
             return true;
         }
         catch (Exception ex)
         {
-            _logger.LogDebug(ex, "Wi-Fi Aware send failed");
+            // A write that fails means the socket is gone. Closing it ends its reader, which lets the peer
+            // go, rather than leaving a dead link that every later send is offered to.
+            L($"could not send to {peer}: {ex.Message}");
+            link.Close();
             return false;
         }
     }
@@ -546,35 +1174,64 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
 
     // ── Going away ────────────────────────────────────────────────────────────
 
-    public void Stop() => Dispose();
+    /// <summary>
+    /// Take Aware down: every data path released, every connection closed, the sessions left. Not the end
+    /// of the radio: a later <see cref="Link()"/> attaches again. <see cref="Dispose"/> is the end.
+    /// </summary>
+    public void Stop() => TearDown("stopped");
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        TearDown(null);
+    }
 
-        foreach (var link in _peers.Values)
+    /// <summary>
+    /// Android ended a session on its own, as it does when Aware is switched off. Everything goes, so the
+    /// next link attaches afresh instead of finding a radio that believes it is still attached.
+    /// </summary>
+    private void SessionEnded(int attempt, string doing)
+    {
+        if (!_attach.IsCurrent(attempt)) return;
+        TearDown($"Android ended the Aware session while {doing}; the next link attaches again");
+    }
+
+    private void TearDown(string? why)
+    {
+        CancellationTokenSource lifetime;
+        WifiAwareSession? session;
+        PublishDiscoverySession? publish;
+        SubscribeDiscoverySession? subscribe;
+        TcpListener? server;
+
+        lock (_gate)
         {
-            try { link.Client.Dispose(); } catch { /* already gone */ }
-        }
-        _peers.Clear();
+            // Every answer from before this point is now stale, so nothing still in flight can bring a part
+            // of the old session back.
+            _attach.Reset();
 
-        try { _server?.Stop(); } catch { /* already stopped */ }
-        _server = null;
+            lifetime = _lifetime;
+            _lifetime = new CancellationTokenSource();
 
-        if (_networkCallback is not null)
-        {
-            try { _connectivity?.UnregisterNetworkCallback(_networkCallback); } catch { /* never registered */ }
-            _networkCallback = null;
+            (session, publish, subscribe, server) = (_session, _publish, _subscribe, _server);
+            (_session, _publish, _subscribe, _server) = (null, null, null, null);
         }
 
-        try { _publish?.Close(); } catch { /* already closed */ }
-        try { _subscribe?.Close(); } catch { /* already closed */ }
-        try { _session?.Close(); } catch { /* already closed */ }
+        // Ends every dial, accept, read and pending retry; each connection closes as it does.
+        try { lifetime.Cancel(); } catch (ObjectDisposedException) { /* already cancelled */ }
 
-        _publish = null;
-        _subscribe = null;
-        _session = null;
+        foreach (var path in _paths.RemoveAll()) Release(path);
+        foreach (var link in _peers.RemoveAll()) link.Close();
+        foreach (var link in _links.Keys) link.Close();
+        _found.Clear();
+
+        try { server?.Stop(); } catch { /* already stopped */ }
+        try { publish?.Close(); } catch { /* already closed */ }
+        try { subscribe?.Close(); } catch { /* already closed */ }
+        try { session?.Close(); } catch { /* already closed */ }
+
+        if (why is not null) L(why);
     }
 }
 #endif
