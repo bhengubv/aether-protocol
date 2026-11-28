@@ -149,9 +149,14 @@ add only the menu's new lines, and no number on the menu moves.
   `MeshNodeLinkSource`). When AetherNetService does not answer, Aether
   says so in words and logs the exception, which it used to show — a release build's resource key. And Aether 1.4
   and 1.5 showed their home unstyled: they were built with `MainLayout`'s scoped styles left in `obj` from before the
-  rename, under a scope id the code no longer used; 1.6 is built with the right ones. The six files are built from
-  `9fdb4ea`. 1.6 was first put on the release page from `ca9f019`, with only the welcome changed; those six files
-  are kept there, renamed `-ca9f019`.
+  rename, under a scope id the code no longer used; 1.6 is built with the right ones. The six files on the page now
+  are built from `de57537`, put up on 2026-10-24 with five more things put right: Settings offers Switch on under a
+  radio whose switch is off; Quiet help's page, left open, shows Bluetooth back once it is on again; Aware listens
+  for Bluetooth devices again once Bluetooth is back on; when a radio waits on both a permission and its switch, the
+  welcome says what Allow is for ("needs permission to find phones nearby") and names the switch once the permission
+  is allowed; and a Quiet help session that ends takes only its call for help off the air, where it used to stop
+  Aware listening as well. 1.6 was put on the page twice before, from `ca9f019`, with only the welcome changed, and
+  from `9fdb4ea`; those twelve files are kept there, renamed `-ca9f019` and `-9fdb4ea`.
 
 ---
 

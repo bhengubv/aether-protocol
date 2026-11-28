@@ -45,32 +45,57 @@ dotnet pack packaging/AetherNet/AetherNet.csproj -c Release -p:VersionSuffix=alp
 1. Bump `<VersionPrefix>` in `Directory.Build.props`.
 2. Update `CHANGELOG.md` (or create it) with the release summary.
 3. Tag: `git tag -a v0.X.Y -m "..." && git push origin v0.X.Y`.
-4. Publish **by hand, to both feeds**. There is no CI doing this - commits carry
-   `[skip ci]` - and an earlier version of this list said there was, which is a good way
-   to tag a release that never reaches anybody:
+4. Pack **by hand**. There is no CI doing this - commits carry `[skip ci]` - and an earlier
+   version of this list said there was, which is a good way to tag a release that never
+   reaches anybody:
 
    ```powershell
-   . C:\Dev\Solutions\com.bhengubv	hegeeknetwork\Deployment\deployment-credentials.ps1
-   & C:\Dev\Solutions\com.bhengubv\Toolbox\Publish-NuGet.ps1 `
-       -RepoPath C:\Dev\Solutions\com.bhengubvether-protocol `
-       -Prefix AetherNet -SourceDir packaging -ApiKey $NUGET_CREDENTIALS.API_KEY
-   ```
-
-   Then the GitHub Packages mirror, which needs no new credential because `gh` already
-   holds `write:packages`:
-
-   ```bash
-   for f in artifacts-nuget/*.nupkg; do
-     dotnet nuget push "$f" -s https://nuget.pkg.github.com/bhengubv/index.json        -k "$(gh auth token)" --skip-duplicate
-   done
+   & C:\Dev\Solutions\com.bhengubv\Toolbox\Publish-NuGet.ps1 -DryRun `
+       -RepoPath C:\Dev\Solutions\com.bhengubv\aether-protocol -Prefix AetherNet -SourceDir packaging `
+       -OutputDir C:\Dev\Solutions\com.bhengubv\aether-protocol\artifacts-nuget\X.Y.Z -Clean:$false
    ```
 
    `-SourceDir packaging` is the part that is easy to get wrong: the script defaults to
-   `src/`, where nothing is packable, and reports "Nothing to push."
-5. **Verify from the feed, never from the word "pushed."** nuget.org's flat container lags
+   `src/`, where nothing is packable, and reports "Nothing to push." `-DryRun` packs and
+   pushes nothing, so it needs no key. The script deletes its `-OutputDir` before packing,
+   and, unless `-Clean:$false`, every `bin` and `obj` under `-SourceDir` too - so give it a
+   folder of the version's own.
+5. `gh release create` with the notes, the APKs, the setups, `AetherNet.X.Y.Z.nupkg`, its
+   `.snupkg` and a `SHA256SUMS` of all of them, in `sha256sum`'s own format: `<hash>  <name>`,
+   two spaces, LF line endings.
+
+   ```powershell
+   $lines = Get-ChildItem <the files> | ForEach-Object {
+       '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name }
+   [IO.File]::WriteAllText("$PWD\SHA256SUMS", ($lines -join "`n") + "`n")
+   ```
+6. **nuget.org, through Trusted Publishing.** No nuget.org key is kept anywhere. One
+   workflow, `nuget.yml` in `bhengubv/thegeeknetwork`, takes the packages from a release
+   page, pushes nothing unless every one matches its line in `SHA256SUMS`, and pushes them
+   with a key nuget.org gives that run for an hour. One policy on nuget.org covers every
+   repository and package: owner `bhengubv`, packages `*`, workflow `nuget.yml` in
+   `bhengubv/thegeeknetwork`. 3.4.1 was the first release it pushed.
+
+   ```powershell
+   $sums = (Get-FileHash SHA256SUMS -Algorithm SHA256).Hash.ToLower()
+   gh workflow run nuget.yml -R bhengubv/thegeeknetwork `
+       -f repository=bhengubv/aether-protocol -f tag=vX.Y.Z -f sums=$sums
+   ```
+
+   Publish the release first, not as a draft: the run reads it with its own token, which
+   reaches a public repository's published release and nothing more.
+7. Then the GitHub Packages mirror, which needs no new credential because `gh` already
+   holds `write:packages`:
+
+   ```bash
+   for f in artifacts-nuget/X.Y.Z/*.nupkg; do
+     dotnet nuget push "$f" -s https://nuget.pkg.github.com/bhengubv/index.json \
+       -k "$(gh auth token)" --skip-duplicate
+   done
+   ```
+8. **Verify from the feed, never from the word "pushed."** nuget.org's flat container lags
    its own validation by up to an hour, so a missing version there is not a failed push -
-   re-push it and read the result: `409 ... already exists` means it landed.
-6. `gh release create` with the notes and the APKs attached.
+   run the workflow again and read its log: `already exists` means it landed.
 
 ### Single-place version bump
 Everything shares the version via `Directory.Build.props`. **One** package is published
