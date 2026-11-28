@@ -10,6 +10,60 @@ see [VERSIONING.md](VERSIONING.md) for wire-break promotion rules.
 
 ## [Unreleased]
 
+## [3.4.1] — 2026-11-28
+
+**Wi-Fi Aware carries data.** It found other phones and never carried a byte to them: Android refused every data
+path with "Port and transport protocol information can only be specified on a secure link", because the side that
+publishes named its port on an open path, which Android allows only on a secure one. Seen on two Pixel 7a phones,
+on Android 16 and Android 17. The repair is in the Android Wi-Fi Aware transport alone; compared member by member
+with 3.4.0's six DLLs, nothing is added, removed or renamed on any target.
+
+### Fixed
+
+- **The data path comes up.** The publisher no longer names a port. Both ends use 8889 by agreement: the side that
+  dials uses the port Android reports when the peer advertised one, 8889 when it reports 0, and logs and refuses a
+  number that is not a TCP port (`WifiAwarePort`).
+- **One request per peer, let go exactly once.** Every data path keeps its own network request
+  (`WifiAwareDataPaths`), so each is released once: when the path is lost, when Android cannot bring it up (now
+  after 30 seconds rather than never), when its connection ends, or when the radio stops. A repeated hello,
+  announcement or network callback no longer starts another connection.
+- **A path that drops is asked for again, a few times:** after 3, 10 and 30 seconds, then not until the peer is
+  found again or the mesh next brings the radio up. A link that lasted 30 seconds starts the count again
+  (`WifiAwareRetry`).
+- **One attach at a time.** Linking again while Aware is attaching or up no longer attaches another session; it
+  asks again for the peers it has found that have no path. A stopped radio can link again (`WifiAwareAttachGate`).
+- **Only the connection goes over Aware.** The dialled socket alone is bound to the Aware network; binding the
+  whole process for the connect is kept only as a fallback, one connect at a time, with the process's network put
+  back afterwards. The peer's IPv6 link-local scope is kept, and a connect is bounded and can be cancelled: 10
+  seconds, three tries.
+- **Connections clean up after themselves.** An older connection closing no longer unlinks the newer one that
+  replaced it (`WifiAwarePeerLinks`). The first ERID is written inside the socket's own lifetime, so one that
+  cannot be written still closes the socket. Frames are written one at a time, and a peer that vanished without a
+  word is noticed in about half a minute.
+- **Aware needs Android 10.** On Android 8 and 9 it found people and could never carry anything to them, so there
+  it now says it is unavailable.
+- **42 new tests, 69 in all in `AetherNet.Transport.Tests`:** port 0, advertised and impossible ports, repeated
+  and concurrent announcements, requests released once, an older connection closing after its replacement took
+  over, and one attach at a time. The five classes named above hold that logic apart from Android, and the tests
+  compile them from `src/`. Putting three of the old behaviours back fails five of the tests.
+
+### Apps: AetherNetService 1.7 (8)
+
+- **Built on AetherNet 3.4.1:** four files from `309d876`, on .NET 10.0.15. The `-64bit` (`arm64-v8a`) and
+  `-32bit` (`armeabi-v7a`) APKs are signed with the same key as 1.2 to 1.6; the `-64bit` (x64) and `-32bit` (x86)
+  Windows setups are not code-signed, like every Windows build so far.
+- **It comes back by itself after the phone restarts or the service is updated.** Before it, nothing restarted the
+  node: after either, the phone was off the mesh until somebody opened Aether (the P30, 2026-10-24). Now
+  `RestartReceiver`, not exported, starts the mesh link's foreground service when the phone sends `BOOT_COMPLETED`
+  or `MY_PACKAGE_REPLACED`, and the service declares `RECEIVE_BOOT_COMPLETED`: the manifest differs from 1.6's by
+  these two only. On Huawei phones, EMUI's App launch has to allow AetherNetService.
+- **Aether stays at 1.6**, on the v3.4.0 page. Nothing it asks of the service changed: since 1.6's `de57537`, the
+  only code that moved is the Aware transport and the restart receiver.
+- **Released without device tests.** Nobody has run the Wi-Fi Aware data path, delivery over it or recovery after
+  a drop on any device, nor the restart after a reboot or an update, nor the Windows setups.
+
+---
+
 ## [3.4.0] — 2026-10-22
 
 **The node now does what the Aether app did.** Chat, calls and group calls, casting, Aware, SOS and Quiet help,
