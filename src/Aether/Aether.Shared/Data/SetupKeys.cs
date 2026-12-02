@@ -9,4 +9,7 @@ public static class SetupKeys
     public const string Complete = "setup.complete";
     public const string GatewayEnabled = "setup.gateway";
     public const string Theme = "appearance.theme";
+
+    /// <summary>Set once Aether has had AetherNetService put up the phone's prompts for everything it needs.</summary>
+    public const string AskedForEverything = "setup.asked-everything";
 }

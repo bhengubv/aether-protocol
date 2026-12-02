@@ -6,6 +6,7 @@ using Android.Content.PM;
 using Android.Net;
 using Android.Nfc;
 using Android.OS;
+using AetherNet.Transport.Android;
 using AndroidSettings = Android.Provider.Settings;
 using AndroidUri = Android.Net.Uri;
 using Log = Android.Util.Log;
@@ -25,21 +26,31 @@ namespace AetherNetService;
 /// AetherNetService's App info for the person to find the switch in (1.6 as first built, 2026-10-23).
 /// </para>
 /// <para>
-/// Only an app signed like this one is answered — Aether, which starts this for a result so the phone says who asked.
-/// Two things still leave the app, because the phone has no prompt for them: a permission the person told it never to
-/// ask about again (it would answer no by itself, so its App info page is opened, the one place left), and Location
-/// switched off (no prompt without Google's services, so its page is opened). Location "all the time" is asked for
-/// like any other, and from Android 11 the phone answers by taking the person to its own page for that one choice.
+/// One radio or permission at a time is answered only for an app signed like this one — Aether, which starts this for a
+/// result so the phone says who asked. Two things still leave the app, because the phone has no prompt for them: a
+/// permission the person told it never to ask about again (it would answer no by itself, so its App info page is
+/// opened, the one place left), and Location switched off (no prompt without Google's services, so its page is
+/// opened). Location "all the time" is asked for like any other, and from Android 11 the phone answers by taking the
+/// person to its own page for that one choice.
+/// </para>
+/// <para>
+/// Everything at once is answered for anyone, because it is how a person installing AetherNetService is asked: this is
+/// AetherNetService's one place in the phone's app list, and its notification opens it too, so on a watch, where Aether
+/// does not run, the person still gets the phone's own prompts. Aether asks for everything as well, the first time it
+/// reaches AetherNetService. The most another app can do with it is put up AetherNetService's own prompts, which the
+/// person can refuse.
 /// </para>
 /// </remarks>
 [Activity(
     Name = "com.bhengubv.aethernetservice.AskActivity",
+    Label = "AetherNetService",
     Exported = true,
     ExcludeFromRecents = true,
     Theme = "@android:style/Theme.Translucent.NoTitleBar",
     ConfigurationChanges = ConfigChanges.Orientation | ConfigChanges.ScreenSize | ConfigChanges.SmallestScreenSize
         | ConfigChanges.ScreenLayout | ConfigChanges.Keyboard | ConfigChanges.KeyboardHidden | ConfigChanges.UiMode
         | ConfigChanges.Density)]
+[IntentFilter(new[] { Intent.ActionMain }, Categories = new[] { Intent.CategoryLauncher })]
 public sealed class AskActivity : Activity
 {
     /// <summary>
@@ -56,8 +67,21 @@ public sealed class AskActivity : Activity
     {
         base.OnCreate(savedInstanceState);
 
-        // Made again while the phone's prompt was up (the person turned the phone): the answer still comes here.
-        if (savedInstanceState is not null) return;
+        // Made again while the phone's prompt was up (the person turned the phone): the answer still comes here, and
+        // asking for everything carries on from the step it was at.
+        if (savedInstanceState is not null)
+        {
+            _everything = savedInstanceState.GetBoolean(EverythingState);
+            _step = savedInstanceState.GetInt(StepState);
+            return;
+        }
+
+        var radio = Intent?.GetStringExtra(RadioExtra);
+        if (FromItsPlaceInTheAppList(Intent) || radio == RadioAsk.Everything)
+        {
+            AskForEverything();
+            return;
+        }
 
         var caller = CallingPackage;
         if (caller is null || PackageManager!.CheckSignatures(caller, PackageName!) != SignatureResult.Match)
@@ -67,7 +91,6 @@ public sealed class AskActivity : Activity
             return;
         }
 
-        var radio = Intent?.GetStringExtra(RadioExtra);
         if (!AskPermission(radio) && !AskSwitch(radio))
         {
             Log.Info(Tag, $"ask: {radio} — nothing on this phone to ask for");
@@ -90,21 +113,109 @@ public sealed class AskActivity : Activity
             return Open(new Intent(AndroidSettings.ActionApplicationDetailsSettings, AndroidUri.FromParts("package", PackageName, null)));
         }
 
-        var edit = asked.Edit()!;
-        foreach (var permission in missing) edit.PutBoolean(permission, true);
-        edit.Apply();
-
+        Remember(missing);
         Log.Info(Tag, $"ask: {radio} — the phone's prompt for {string.Join(", ", missing)}");
         RequestPermissions(missing, Prompt);
         return true;
+    }
+
+    /// <summary>Which permissions the phone has been asked about, so a later ask knows whether it will ask again.</summary>
+    private void Remember(IEnumerable<string> permissions)
+    {
+        var edit = GetSharedPreferences("ask", FileCreationMode.Private)!.Edit()!;
+        foreach (var permission in permissions) edit.PutBoolean(permission, true);
+        edit.Apply();
     }
 
     public override void OnRequestPermissionsResult(int requestCode, string[] permissions, Permission[] grantResults)
     {
         base.OnRequestPermissionsResult(requestCode, permissions, grantResults);
         Log.Info(Tag, $"ask: answered {string.Join(", ", permissions.Zip(grantResults, (p, g) => $"{p} {g}"))}");
+        if (_everything) Next(_step + 1);
+        else Finish();
+    }
+
+    // ── Everything ───────────────────────────────────────────────────────────────
+
+    private const int FirstStep = 1;     // every permission not allowed yet, in one go
+    private const int ThenStep = 2;      // location all the time, once a location is allowed
+    private const int BatteryStep = 3;   // the phone's "let it always run in the background?"
+    private const string EverythingState = "everything";
+    private const string StepState = "step";
+
+    private bool _everything;
+    private int _step;
+
+    /// <summary>Opened from AetherNetService's place in the phone's app list — or its notification, which opens the same.</summary>
+    private static bool FromItsPlaceInTheAppList(Intent? intent)
+        => intent?.Action == Intent.ActionMain && intent.HasCategory(Intent.CategoryLauncher);
+
+    /// <summary>
+    /// The phone's own prompts for everything AetherNetService needs, one after another, then closed: every permission
+    /// not allowed yet, then location all the time, then the phone's battery limits. The person asked, with the phone's
+    /// screen in front — the moment a service with no screen of its own may start its foreground service — so the
+    /// node's link is started here too, and a watch that was only just installed is on the mesh from now on.
+    /// </summary>
+    private void AskForEverything()
+    {
+        _everything = true;
+        try
+        {
+            AetherLinkService.Start();
+        }
+        catch (Exception ex)
+        {
+            Log.Warn(Tag, $"ask: everything — the mesh link did not start: {ex.Message}");
+        }
+
+        Next(FirstStep);
+    }
+
+    /// <summary>The next step that has something to ask, from <paramref name="step"/> on; closed once none has.</summary>
+    private void Next(int step)
+    {
+        var sdk = (int)Build.VERSION.SdkInt;
+        for (_step = step; _step <= BatteryStep; _step++)
+        {
+            switch (_step)
+            {
+                case FirstStep when RadioAsk.EverythingFirst(sdk, Granted) is { Length: > 0 } first:
+                    AskEverything(first);
+                    return;
+
+                case ThenStep when RadioAsk.EverythingThen(sdk, Granted) is { Length: > 0 } then:
+                    AskEverything(then);
+                    return;
+
+                case BatteryStep when !FreeOfBatteryLimits && Open(new Intent(
+                    AndroidSettings.ActionRequestIgnoreBatteryOptimizations, AndroidUri.FromParts("package", PackageName, null))):
+                    Log.Info(Tag, "ask: everything — the phone's prompt to let it run in the background");
+                    return;
+            }
+        }
+
+        Log.Info(Tag, "ask: everything — nothing left to ask");
         Finish();
     }
+
+    private void AskEverything(string[] permissions)
+    {
+        Remember(permissions);
+        Log.Info(Tag, $"ask: everything — the phone's prompt for {string.Join(", ", permissions)}");
+        RequestPermissions(permissions, Prompt);
+    }
+
+    protected override void OnSaveInstanceState(Bundle outState)
+    {
+        base.OnSaveInstanceState(outState);
+        outState.PutBoolean(EverythingState, _everything);
+        outState.PutInt(StepState, _step);
+    }
+
+    private bool Granted(string permission) => CheckSelfPermission(permission) == Permission.Granted;
+
+    private bool FreeOfBatteryLimits =>
+        (GetSystemService(PowerService) as PowerManager)?.IsIgnoringBatteryOptimizations(PackageName!) == true;
 
     // ── A switch ─────────────────────────────────────────────────────────────────
 
@@ -136,7 +247,8 @@ public sealed class AskActivity : Activity
     protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
     {
         base.OnActivityResult(requestCode, resultCode, data);
-        Finish();
+        if (_everything) Next(_step + 1);
+        else Finish();
     }
 
     /// <summary>Started for a result, so this closes the moment the person is back from it.</summary>

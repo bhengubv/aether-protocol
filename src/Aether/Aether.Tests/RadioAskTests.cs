@@ -213,4 +213,48 @@ public sealed class RadioAskTests
     [InlineData(true, false, false)]   // told "don't ask again": the phone answers no by itself
     public void The_phone_asks_until_it_is_told_never_to(bool askedBefore, bool mayAskAgain, bool willAsk) =>
         Assert.Equal(willAsk, RadioAsk.PhoneWillAsk(askedBefore, mayAskAgain));
+
+    // Everything at once: how a person installing AetherNetService is asked — from its place in the phone's app list, its
+    // notification, or by Aether the first time it reaches it.
+
+    private const string RecordAudio = "android.permission.RECORD_AUDIO";
+
+    [Fact]
+    public void Everything_first_asks_for_every_permission_but_location_all_the_time() =>
+        Assert.Equal([NearbyWifi, Scan, Connect, Advertise, Fine, Coarse, PostNotifications, RecordAudio],
+            RadioAsk.EverythingFirst(Android13, Allowed()));
+
+    [Fact]
+    public void Everything_then_asks_for_location_all_the_time_once_a_location_is_allowed()
+    {
+        Assert.Equal([Background], RadioAsk.EverythingThen(Android13, Allowed(Fine, Coarse)));
+        Assert.Empty(RadioAsk.EverythingThen(Android13, Allowed()));   // the phone refuses it with no location allowed
+    }
+
+    [Fact]
+    public void Everything_on_Android_10_is_location_and_the_microphone_then_all_the_time()
+    {
+        Assert.Equal([Fine, Coarse, RecordAudio], RadioAsk.EverythingFirst(Android10, Allowed()));
+        Assert.Equal([Background], RadioAsk.EverythingThen(Android10, Allowed(Fine, Coarse)));
+    }
+
+    [Fact]
+    public void Everything_before_Android_10_has_no_location_all_the_time() =>
+        Assert.Empty(RadioAsk.EverythingThen(Android9, Allowed(Fine, Coarse)));
+
+    [Fact]
+    public void Everything_allowed_asks_for_nothing()
+    {
+        var all = RadioAsk.Permissions(RadioAsk.Everything, Android13);
+        Assert.Empty(RadioAsk.EverythingFirst(Android13, Allowed(all)));
+        Assert.Empty(RadioAsk.EverythingThen(Android13, Allowed(all)));
+    }
+
+    [Fact]
+    public void Asking_for_everything_still_asks_precise_location_with_approximate() =>
+        Assert.Equal([Fine, Coarse], RadioAsk.EverythingFirst(Android12, Allowed(Scan, Connect, Advertise, Coarse, RecordAudio)));
+
+    [Fact]
+    public void The_microphone_is_asked_for_by_its_name() =>
+        Assert.Equal([RecordAudio], RadioAsk.Permissions(RadioAsk.Microphone, Android13));
 }

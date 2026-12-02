@@ -173,8 +173,32 @@ else
     {
         _unreached = null;
         await ThemeAsync();
+        AskForEverythingOnce();
         StateHasChanged();
     });
+
+    /// <summary>What AetherNetService's see-through screen is asked for to put up every prompt it needs (its RadioAsk).</summary>
+    private const string Everything = "Everything";
+
+    /// <summary>
+    /// The phone's own prompts for everything AetherNetService needs, the first time this app reaches it — which is right
+    /// after it is installed — so nobody has to find each Allow. Once: the mark is kept by AetherNetService, so a fresh
+    /// install of it is asked again, and an AetherNetService from before it could ask everything answers nothing.
+    /// </summary>
+    private void AskForEverythingOnce()
+    {
+        try
+        {
+            if (Store.GetSetting(SetupKeys.AskedForEverything) is not null) return;
+            if (Services.GetService<IAetherNetServiceSettings>()?.Ask(Everything) == true)
+                Store.SetSetting(SetupKeys.AskedForEverything, "yes");
+        }
+        catch (Exception ex)
+        {
+            // Not asked: the cards still have each Allow, as they always had.
+            Services.GetService<ILogger<Routes>>()?.LogWarning(ex, "could not ask AetherNetService for everything");
+        }
+    }
 
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);
 

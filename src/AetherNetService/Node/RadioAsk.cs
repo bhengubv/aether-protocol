@@ -30,6 +30,14 @@ internal static class RadioAsk
     public const string Location = "Location";
     public const string LocationAllTheTime = "Location all the time";
     public const string Notifications = "Notifications";
+    public const string Microphone = "Microphone";
+
+    /// <summary>
+    /// Everything at once, as a person installing AetherNetService is asked for it: from its own place in the phone's app
+    /// list or its notification, or by Aether the first time Aether reaches it (<see cref="EverythingFirst"/>,
+    /// <see cref="EverythingThen"/>).
+    /// </summary>
+    public const string Everything = "Everything";
 
     // The phone's names for them (Android.Manifest.Permission), spelt out so this file needs no phone.
     private const string FineLocation = "android.permission.ACCESS_FINE_LOCATION";
@@ -40,6 +48,7 @@ internal static class RadioAsk
     private const string BluetoothAdvertise = "android.permission.BLUETOOTH_ADVERTISE";
     private const string NearbyWifiDevices = "android.permission.NEARBY_WIFI_DEVICES";
     private const string PostNotifications = "android.permission.POST_NOTIFICATIONS";
+    private const string RecordAudio = "android.permission.RECORD_AUDIO";
 
     /// <summary>Precise and approximate, the pair the phone asks about in one prompt.</summary>
     private static string[] WhereYouAre => [FineLocation, CoarseLocation];
@@ -61,8 +70,35 @@ internal static class RadioAsk
         Location => WhereYouAre,
         LocationAllTheTime => sdk >= 29 ? [BackgroundLocation] : [],
         Notifications => sdk >= 33 ? [PostNotifications] : [],
+        Microphone => [RecordAudio],
+
+        // Every runtime permission the service declares, in the order the phone is best asked.
+        Everything => [.. Permissions(NearbyDevices, sdk), .. WhereYouAre, .. Permissions(Notifications, sdk), RecordAudio,
+            .. Permissions(LocationAllTheTime, sdk)],
         _ => [],
     };
+
+    /// <summary>
+    /// Asking for everything, the first prompt: every permission not allowed yet but location "all the time" — the phone
+    /// refuses that one alongside others, and takes it only once a location is allowed (<see cref="EverythingThen"/>).
+    /// </summary>
+    public static string[] EverythingFirst(int sdk, Func<string, bool> granted)
+    {
+        var missing = Permissions(Everything, sdk).Where(p => p != BackgroundLocation && !granted(p)).ToList();
+        if (missing.Contains(FineLocation) && !missing.Contains(CoarseLocation))
+            missing.Add(CoarseLocation);   // the pair the phone asks about in one prompt, as Missing does
+
+        return [.. missing];
+    }
+
+    /// <summary>
+    /// Asking for everything, then: location "all the time", once a location is allowed — from Android 11 the phone
+    /// answers that by taking the person to its own page for the one choice. Nothing while no location is allowed.
+    /// </summary>
+    public static string[] EverythingThen(int sdk, Func<string, bool> granted) =>
+        granted(FineLocation) || granted(CoarseLocation)
+            ? [.. Permissions(LocationAllTheTime, sdk).Where(p => !granted(p))]
+            : [];
 
     /// <summary>
     /// What to ask the phone for now: the permissions <paramref name="what"/> needs that are not allowed yet, as the
