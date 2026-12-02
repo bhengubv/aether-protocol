@@ -49,6 +49,12 @@ internal sealed class AndroidAwareRadio : IHelpRadio, AetherNetNodeService.Host.
     private BluetoothAdapter? _adapter;
     private BluetoothLeScanner? _scanner;
     private Scan? _scanCallback;
+    private IList<ScanFilter>? _scanFilters;
+    private ScanSettings? _scanSettings;
+    private System.Threading.Timer? _restartScan;
+
+    /// <summary>The scan, its restart and its stop, one at a time: the restart runs on a timer of its own.</summary>
+    private readonly object _scanGate = new();
     private BluetoothLeAdvertiser? _advertiser;
     private LegacyAdvert? _legacy;
     private ExtendedAdvert? _extended;
@@ -364,9 +370,23 @@ internal sealed class AndroidAwareRadio : IHelpRadio, AetherNetNodeService.Host.
                     ? new ScanFilter.Builder()!.SetServiceData(new ParcelUuid(UUID.FromString(uuid.ToString())!), [])!.Build()!
                     : new ScanFilter.Builder()!.Build()!)
                 .ToList();
-            _scanCallback = new Scan(this);
-            _scanner.StartScan(filters, settings.Build(), _scanCallback);
-            _log?.LogInformation("Aether Aware: listening to Bluetooth");
+            var built = settings.Build()!;
+            lock (_scanGate)
+            {
+                _scanFilters = filters;
+                _scanSettings = built;
+                _scanCallback = new Scan(this);
+                _scanner.StartScan(filters, built, _scanCallback);
+
+                // Started afresh before Android's scan timeout slows it down (AwareScanPlan.RestartEvery says why).
+                _restartScan?.Dispose();
+                _restartScan = new System.Threading.Timer(
+                    _ => RestartScan(), null, AwareScanPlan.RestartEvery, AwareScanPlan.RestartEvery);
+            }
+
+            _log?.LogInformation(
+                "Aether Aware: listening to Bluetooth, started afresh every {Seconds} s",
+                (int)AwareScanPlan.RestartEvery.TotalSeconds);
         }
         catch (Exception ex)
         {
@@ -380,13 +400,25 @@ internal sealed class AndroidAwareRadio : IHelpRadio, AetherNetNodeService.Host.
     /// </summary>
     private void StopBluetooth()
     {
-        var scan = _scanCallback;
-        _scanCallback = null;
+        Scan? scan;
+        BluetoothLeScanner? scanner;
+        lock (_scanGate)
+        {
+            _restartScan?.Dispose();
+            _restartScan = null;
+            scan = _scanCallback;
+            scanner = _scanner;
+            _scanCallback = null;
+            _scanner = null;
+            _scanFilters = null;
+            _scanSettings = null;
+        }
+
         try
         {
             if (scan is not null)
             {
-                _scanner?.StopScan(scan);
+                scanner?.StopScan(scan);
             }
         }
         catch (Exception ex)
@@ -394,9 +426,34 @@ internal sealed class AndroidAwareRadio : IHelpRadio, AetherNetNodeService.Host.
             _log?.LogDebug(ex, "stopping the Aware scan");
         }
 
-        _scanner = null;
         StopAdvertising();
         _advertiser = null;
+    }
+
+    /// <summary>
+    /// The same scan, stopped and started again, so that no one scan runs long enough for Android to slow it down
+    /// (<see cref="AwareScanPlan.RestartEvery"/>). Nothing to do once the scan has been let go.
+    /// </summary>
+    private void RestartScan()
+    {
+        lock (_scanGate)
+        {
+            if (_scanner is not { } scanner || _scanCallback is not { } scan
+                || _scanFilters is not { } filters || _scanSettings is not { } settings)
+            {
+                return;
+            }
+
+            try
+            {
+                scanner.StopScan(scan);
+                scanner.StartScan(filters, settings, scan);
+            }
+            catch (Exception ex)
+            {
+                _log?.LogWarning(ex, "Aether Aware could not start its Bluetooth scan afresh; it goes on as Android leaves it");
+            }
+        }
     }
 
     /// <summary>

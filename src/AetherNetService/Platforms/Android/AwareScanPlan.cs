@@ -42,4 +42,21 @@ internal static class AwareScanPlan
     /// true once any one of them has a field set.
     /// </summary>
     public static bool KeepsRunningWithTheScreenOff(IEnumerable<Guid?> filters) => filters.Any(f => f is not null);
+
+    /// <summary>
+    /// How long one scan may run before Android slows it down. Google's phones and watches set Bluetooth's
+    /// <c>scan_timeout_millis</c> to 5 minutes (PixieDust and StarDust, 2026-12-02); after it a filtered scan drops to
+    /// Android's low-power pace, 140 ms in every 1,400 (<c>ScanManager.regularScanTimeout</c>), and on PixieDust Aware went
+    /// from 17 Bluetooth devices to 0 or 1.
+    /// </summary>
+    public static readonly TimeSpan AndroidScanTimeout = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// How often the scan is stopped and started afresh, so that no one scan runs long enough to be slowed down. Android
+    /// lets an app start 5 scans in any 30 seconds; this is one in 270, beside the mesh's own one in 30.
+    /// </summary>
+    public static readonly TimeSpan RestartEvery = TimeSpan.FromSeconds(270);
+
+    /// <summary>Whether a scan started afresh this often never runs long enough for Android to slow it down.</summary>
+    public static bool StaysAheadOfTheTimeout(TimeSpan restartEvery) => restartEvery < AndroidScanTimeout;
 }

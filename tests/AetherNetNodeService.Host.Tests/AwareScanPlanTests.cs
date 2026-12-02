@@ -26,6 +26,18 @@ public class AwareScanPlanTests
         => Assert.Contains(null, AwareScanPlan.ServiceData);
 
     [Fact]
+    public void A_scan_left_running_is_slowed_down_after_five_minutes()
+        => Assert.False(AwareScanPlan.StaysAheadOfTheTimeout(TimeSpan.FromMinutes(6)));
+
+    [Fact]
+    public void Awares_scan_is_started_afresh_before_Android_slows_it_down()
+        => Assert.True(AwareScanPlan.StaysAheadOfTheTimeout(AwareScanPlan.RestartEvery));
+
+    [Fact]
+    public void Starting_afresh_stays_well_inside_Androids_five_starts_in_30_seconds()
+        => Assert.True(AwareScanPlan.RestartEvery >= TimeSpan.FromSeconds(30));
+
+    [Fact]
     public void Quiet_help_and_a_drones_Remote_ID_are_the_adverts_never_missed()
     {
         Assert.Contains((Guid?)HelpAdvert.ServiceUuid, AwareScanPlan.ServiceData);
