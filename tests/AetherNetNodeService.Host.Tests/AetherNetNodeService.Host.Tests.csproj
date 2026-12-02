@@ -29,6 +29,8 @@
     <!-- AetherNetService's own report of its radios, which every app shows. The service is a MAUI app, so its file is
          compiled here to be tested: linked, never copied. -->
     <Compile Include="../../src/AetherNetService/Node/MeshNodeLinkSource.cs" Link="Service/MeshNodeLinkSource.cs" />
+    <!-- And what a bound app reaches while the service is still starting: answered at once, never waited on. -->
+    <Compile Include="../../src/AetherNetService/Node/StartingNode.cs" Link="Service/StartingNode.cs" />
   </ItemGroup>
 
 </Project>

@@ -23,7 +23,13 @@ public sealed class MainApplication : MauiApplication
 
     public override void OnCreate()
     {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
         base.OnCreate();
+        var built = clock.ElapsedMilliseconds;
         AndroidNode.Start(IPlatformApplication.Current!.Services);
+
+        // Android kills a starting app that has not got this far within fifteen seconds, so how long it took is said.
+        global::Android.Util.Log.Info("AetherNetService",
+            $"started {AndroidNode.SinceStart()} ms after the process did (MAUI built the app in {built} ms); the node comes up on its own thread");
     }
 }

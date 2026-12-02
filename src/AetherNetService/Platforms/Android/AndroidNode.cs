@@ -79,15 +79,56 @@ internal static class AndroidNode
         });
     }
 
-    /// <summary>Publish the node to the apps that bind, and bring the radios up — once MAUI has built the app.</summary>
+    /// <summary>
+    /// Publish the node to the apps that bind, and bring the radios up — once MAUI has built the app. Returns at once: a
+    /// bind is answered from here on (<see cref="StartingNode"/>), and the node, its services and the radios come up on
+    /// their own thread, in that order.
+    /// </summary>
+    /// <remarks>
+    /// Not on the main thread, because Android kills a starting app that has not finished <c>Application.onCreate</c>
+    /// within fifteen seconds ("failed to complete startup"). Built there, the node took up to 26 s on a Pixel Watch 3,
+    /// and StarDust was killed so on 2026-12-02, just after it restarted.
+    /// </remarks>
     public static void Start(IServiceProvider provider)
     {
-        var node = NodeCore.Start(provider);
-        AetherNodeAndroidService.Configure(() => node, new OpenGrantStore());
-        // The services that moved here from the app, on their own list, on this node.
-        ServicesCore.Start(provider, node, global::Android.App.Application.Context.FilesDir!.AbsolutePath);
+        var starting = new StartingNode(provider.GetService<ILoggerFactory>()?.CreateLogger("AetherNetService"));
+        AetherNodeAndroidService.Configure(() => starting, new OpenGrantStore());
+        new Thread(() => Build(provider, starting)) { IsBackground = true, Name = "AetherNetService start" }.Start();
+    }
 
-        // Bring the radios up off the main thread — from here the node is hosting the mesh.
+    /// <summary>How long ago this process started, in milliseconds: the clock Android's startup limit runs on.</summary>
+    internal static long SinceStart()
+        => global::Android.OS.SystemClock.UptimeMillis() - global::Android.OS.Process.StartUptimeMillis;
+
+    private static void Build(IServiceProvider provider, StartingNode starting)
+    {
+        AetherNodeService node;
+        try
+        {
+            node = NodeCore.Start(provider);
+        }
+        catch (Exception ex)
+        {
+            // Every call an app makes says so too, with why — rather than the process dying and coming back to die again.
+            global::Android.Util.Log.Error("AetherNetService", $"the node did not start: {ex}");
+            starting.Failed(ex);
+            return;
+        }
+
+        starting.Ready(node);
+        global::Android.Util.Log.Info("AetherNetService", $"the node is ready, {SinceStart()} ms after the process started");
+
+        // The services that moved here from the app, on their own list, on this node. Refused, the node still serves.
+        try
+        {
+            ServicesCore.Start(provider, node, global::Android.App.Application.Context.FilesDir!.AbsolutePath);
+        }
+        catch (Exception ex)
+        {
+            global::Android.Util.Log.Error("AetherNetService", $"the services did not start: {ex}");
+        }
+
+        // Bring the radios up off this thread, as before — from here the node is hosting the mesh.
         var radio = provider.GetRequiredService<IRadioMesh>();
         var nearby = provider.GetRequiredService<INodeNearby>();
         _ = Task.Run(() =>

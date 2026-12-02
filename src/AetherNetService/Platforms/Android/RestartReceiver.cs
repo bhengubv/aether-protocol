@@ -30,7 +30,7 @@ public sealed class RestartReceiver : BroadcastReceiver
 
     public override void OnReceive(Context? context, Intent? intent)
     {
-        Log.Info(Tag, $"started by the phone ({intent?.Action}): the node is up without Aether opened");
+        Log.Info(Tag, $"started by the phone ({intent?.Action}): the node starts without Aether opened");
         try
         {
             AetherLinkService.Start();
