@@ -73,7 +73,14 @@ else
     /// </remarks>
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender && Line.IsConnected) await ThemeAsync();
+        // Reached before this screen was listening. The app reaches AetherNetService as it starts and the line says it is
+        // answering once, so on a phone that is usually before this screen is made, and OnConnected never hears it
+        // (PixieDust, 2026-12-02: Aether opened twice and never asked). What OnConnected does, done here for that one.
+        if (firstRender && Line.IsConnected)
+        {
+            await ThemeAsync();
+            AskForEverythingOnce();
+        }
 
         // Lost after it was reached — AetherNetService stopped, or the phone stopped it — and not tried since: reach
         // it again. After a try that failed, the person says when to try again.
@@ -168,7 +175,8 @@ else
         }
     }
 
-    // Reached, the first time or again after AetherNetService came back: the person's look first, then the app.
+    // Reached while this screen listens — by its own reach, or again after AetherNetService came back: the person's look
+    // first, then the app. Reached before it listened is the first render's (OnAfterRenderAsync).
     private void OnConnected() => _ = InvokeAsync(async () =>
     {
         _unreached = null;
