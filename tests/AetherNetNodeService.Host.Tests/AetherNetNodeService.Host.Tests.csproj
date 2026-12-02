@@ -31,6 +31,13 @@
     <Compile Include="../../src/AetherNetService/Node/MeshNodeLinkSource.cs" Link="Service/MeshNodeLinkSource.cs" />
     <!-- And what a bound app reaches while the service is still starting: answered at once, never waited on. -->
     <Compile Include="../../src/AetherNetService/Node/StartingNode.cs" Link="Service/StartingNode.cs" />
+    <!-- And the filters Aether Aware's Bluetooth scan carries on Android, which keep it running with the screen off.
+         It names Quiet help's own ID, so the Aware library comes in with it. -->
+    <Compile Include="../../src/AetherNetService/Platforms/Android/AwareScanPlan.cs" Link="Service/AwareScanPlan.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/AetherNet.Aware/AetherNet.Aware.csproj" />
   </ItemGroup>
 
 </Project>

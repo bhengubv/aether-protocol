@@ -356,9 +356,14 @@ internal sealed class AndroidAwareRadio : IHelpRadio, AetherNetNodeService.Host.
                 settings = settings.SetLegacy(false)!.SetPhy((global::Android.Bluetooth.BluetoothPhy)ScanSettingsPhy.AllSupported)!;
             }
 
-            // One filter that matches everything. An empty filter list makes Android stop delivering results once
-            // the screen goes off; a non-empty one keeps them coming, which is the whole point of a service.
-            var filters = new List<ScanFilter> { new ScanFilter.Builder()!.Build()! };
+            // Every advert in the air, with the screen off too. A blank filter matches everything, but Android pauses a
+            // scan whose filters are all blank whenever the screen is off; the real ones beside it keep it running
+            // (AwareScanPlan says why, and which).
+            var filters = AwareScanPlan.ServiceData
+                .Select(id => id is { } uuid
+                    ? new ScanFilter.Builder()!.SetServiceData(new ParcelUuid(UUID.FromString(uuid.ToString())!), [])!.Build()!
+                    : new ScanFilter.Builder()!.Build()!)
+                .ToList();
             _scanCallback = new Scan(this);
             _scanner.StartScan(filters, settings.Build(), _scanCallback);
             _log?.LogInformation("Aether Aware: listening to Bluetooth");
