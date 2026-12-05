@@ -39,4 +39,10 @@ public interface IDtnService
 
     /// <summary>Returns active (non-delivered, non-expired) bundles currently held.</summary>
     Task<IReadOnlyList<DtnBundle>> GetActiveBundlesAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Let go of a bundle this node made and no longer wants carried — a newer copy of the same message replaced it.
+    /// Hosts that keep nothing do nothing.
+    /// </summary>
+    Task ForgetBundleAsync(Guid bundleId, CancellationToken cancellationToken = default) => Task.CompletedTask;
 }

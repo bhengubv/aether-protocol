@@ -92,6 +92,31 @@ public sealed class FastRadioService : IDisposable
     /// <summary>Running commentary, for the radio log.</summary>
     public event Action<string>? Trace;
 
+    /// <summary>The clock the hosting pause runs on; the test's own where a test sets it.</summary>
+    internal Func<DateTimeOffset> Now { get; set; } = static () => DateTimeOffset.UtcNow;
+
+    /// <summary>Hosting refused this many times in a row, since it last worked.</summary>
+    private int _hostRefusals;
+
+    /// <summary>When hosting is asked of the radio again, after it was refused.</summary>
+    private DateTimeOffset _hostAgainAt = DateTimeOffset.MinValue;
+
+    /// <summary>
+    /// How long to leave the radio alone after it refused to host this many times in a row: one pass, then doubling,
+    /// up to ten minutes.
+    /// </summary>
+    /// <remarks>
+    /// It was asked again every pass. A radio that refuses every time — AngelDust's, on Circle OS, answered "Busy" to
+    /// every createGroup — was asked 2,622 times in three hours, each try making and dropping the framework's objects,
+    /// until AetherNetService ran out of memory and died (2026-12-03, every two and a half to three hours, a dozen
+    /// times). Asked less often, it still comes up the moment the radio will host; a success resets the pause.
+    /// </remarks>
+    internal static TimeSpan HostPauseAfter(int refusals)
+        => refusals <= 0 ? TimeSpan.Zero
+            : TimeSpan.FromTicks(Math.Min(KeepUpEvery.Ticks << Math.Min(refusals - 1, 20), MaxHostPause.Ticks));
+
+    private static readonly TimeSpan MaxHostPause = TimeSpan.FromMinutes(10);
+
     /// <summary>What this phone is doing right now, in words a person could read.</summary>
     public string State { get; private set; } = "not started";
 
@@ -310,6 +335,30 @@ public sealed class FastRadioService : IDisposable
     /// <summary>Refused joins in a row, as the phone the tags told to join.</summary>
     private int _joinsRefused;
 
+    /// <summary>Failed joins in a row, in any role, at the group named in <see cref="_joinTarget"/>.</summary>
+    private int _joinFailures;
+
+    /// <summary>The group the failed joins were at: a different group starts the count again.</summary>
+    private string? _joinTarget;
+
+    /// <summary>When the group is knocked at again, after the joins failed.</summary>
+    private DateTimeOffset _joinAgainAt = DateTimeOffset.MinValue;
+
+    /// <summary>
+    /// How long to leave a group alone after this many failed joins in a row: the first ones at once — they are what makes
+    /// the phone the tags told to join stand in to host (<see cref="StandInAfter"/>) — then a pause that grows as hosting's
+    /// does, up to ten minutes.
+    /// </summary>
+    /// <remarks>
+    /// A phone whose own radio will not host joins its peer's group, and if the peer cannot host either there is no group to
+    /// join. It knocked every pass regardless: PixieDust, 5 December, "joinGroup failed (Busy)" every eight seconds for an
+    /// hour and a half, 444 an hour, each knock the framework's objects made and dropped — the pattern that ran AngelDust
+    /// out of memory when it was hosting that was asked every pass (<see cref="HostPauseAfter"/>). Knocked at less often,
+    /// it still gets in soon after the group comes up; a join that works resets the pause.
+    /// </remarks>
+    internal static TimeSpan JoinPauseAfter(int failures)
+        => failures < StandInAfter ? TimeSpan.Zero : HostPauseAfter(failures - StandInAfter + 1);
+
     /// <summary>Set when this phone was told to host and the radio would not, at any channel.</summary>
     private bool _cannotHost;
 
@@ -324,6 +373,32 @@ public sealed class FastRadioService : IDisposable
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
+            // A pairing holds the radio for its few minutes, ahead of the Circle — and ahead of "nobody added yet"
+            // below, because the device being added has nobody added yet.
+            if (_oneOff is { } held)
+            {
+                if (Now() < held.Until)
+                {
+                    await HoldOneOffAsync(held, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+
+                _oneOff = null;
+            }
+
+            if (_oneOffGroup is { } over)
+            {
+                // The pairing is over: its group is let go, and the Circle's comes back below — or, with nobody added,
+                // nothing does, which is right for a device nobody is meeting.
+                _oneOffGroup = null;
+                if (string.Equals(_currentGroup, over, StringComparison.Ordinal))
+                {
+                    _currentGroup = null;
+                    T($"the pairing is over — leaving {over}");
+                    await _group.LeaveAsync().ConfigureAwait(false);
+                }
+            }
+
             var peer = HostContact();
             if (peer is null)
             {
@@ -408,6 +483,12 @@ public sealed class FastRadioService : IDisposable
             var standingIn = !iHost && _joinsRefused >= StandInAfter;
             var hosting = GroupRole.HostsTheGroup(iHost, canKeepWifi, _cannotHost, standingIn);
 
+            if (hosting && Now() < _hostAgainAt)
+            {
+                // Refused last time: the radio is left alone until the pause is over (HostPauseAfter).
+                return;
+            }
+
             if (hosting)
             {
                 T(standingIn
@@ -421,21 +502,39 @@ public sealed class FastRadioService : IDisposable
                 if (hosted is null)
                 {
                     // Only the phone the tags chose stands down. A stand-in that fails simply keeps
-                    // trying: if it gave up too, both ends would be joining a group nobody hosts.
+                    // trying: if it gave up too, both ends would be joining a group nobody hosts — but
+                    // after a pause that grows with each refusal, not on every pass.
                     if (iHost) _cannotHost = true;
+                    _hostRefusals++;
+                    var pause = HostPauseAfter(_hostRefusals);
+                    _hostAgainAt = Now() + pause;
                     T(iHost
-                        ? "could not create the group — this radio refused every channel, so the other phone will be left to host"
-                        : "could not create the group");
+                        ? $"could not create the group — this radio refused every channel, so the other phone will be left to host (asked again in {pause.TotalSeconds:0} s)"
+                        : $"could not create the group (asked again in {pause.TotalSeconds:0} s)");
                 }
                 else
                 {
                     _cannotHost = false;
                     _joinsRefused = 0;
+                    _hostRefusals = 0;
+                    _hostAgainAt = DateTimeOffset.MinValue;
+                    _joinFailures = 0;
+                    _joinAgainAt = DateTimeOffset.MinValue;
                     T($"hosting {credentials.NetworkName} — anyone in the Circle can join it now");
                 }
             }
             else
             {
+                // A different group starts the count again; the same one, knocked at in vain, waits (JoinPauseAfter).
+                if (!string.Equals(_joinTarget, credentials.NetworkName, StringComparison.Ordinal))
+                {
+                    _joinTarget = credentials.NetworkName;
+                    _joinFailures = 0;
+                    _joinAgainAt = DateTimeOffset.MinValue;
+                }
+
+                if (Now() < _joinAgainAt) return;
+
                 T(iHost && !canKeepWifi
                     ? $"hosting here would drop this phone's own Wi-Fi — {peer.Tag} can host without that, so joining {credentials.NetworkName}"
                     : _cannotHost
@@ -448,9 +547,23 @@ public sealed class FastRadioService : IDisposable
                 // hosting must keep waiting for its peer rather than taking the role back.
                 if (!iHost) _joinsRefused = joined ? 0 : _joinsRefused + 1;
 
+                var wait = TimeSpan.Zero;
+                if (joined)
+                {
+                    _joinFailures = 0;
+                    _joinAgainAt = DateTimeOffset.MinValue;
+                }
+                else
+                {
+                    wait = JoinPauseAfter(++_joinFailures);
+                    _joinAgainAt = Now() + wait;
+                }
+
                 T(joined
                     ? $"on {credentials.NetworkName} with {peer.Tag} — the fast radio is up"
-                    : $"{credentials.NetworkName} is not up yet — trying again shortly");
+                    : wait > TimeSpan.Zero
+                        ? $"{credentials.NetworkName} is not up yet — knocked at again in {wait.TotalSeconds:0} s"
+                        : $"{credentials.NetworkName} is not up yet — trying again shortly");
             }
         }
         catch (OperationCanceledException) { }
@@ -463,6 +576,122 @@ public sealed class FastRadioService : IDisposable
         finally
         {
             _gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// A meeting the radio holds for a while instead of the Circle's group — a pairing — and until when.
+    /// </summary>
+    private volatile OneOff? _oneOff;
+
+    /// <summary>The group a one-off meeting formed, so it is let go once the meeting is over.</summary>
+    private string? _oneOffGroup;
+
+    private sealed class OneOff(Meeting meeting, DateTimeOffset until)
+    {
+        public Meeting Meeting { get; } = meeting;
+        public DateTimeOffset Until { get; } = until;
+
+        /// <summary>Hosting or joining refused, in a row, in the role this end holds now.</summary>
+        public int Refused { get; set; }
+
+        /// <summary>Swapped roles: hosting where the meeting said join, or joining where it said host.</summary>
+        public bool Swapped { get; set; }
+    }
+
+    /// <summary>
+    /// Hold Wi-Fi Direct for one meeting, for a while, instead of the Circle's group: two devices that are not each
+    /// other's contacts — a pairing — meet device to device on a group derived from their meeting alone, the one that
+    /// opens it hosting. When it is over (<paramref name="forHowLong"/>, or <see cref="EndMeeting"/>), the radio goes
+    /// back to the Circle's group.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The Circle's group is formed from the contact list, so on its own it can never be a pairing's: the device being
+    /// added has no contacts yet, and the one adding it does not have it as one. A phone is in one group at a time, so
+    /// for these few minutes the Circle's group gives way, and contacts reach this phone on the other radios meanwhile.
+    /// </para>
+    /// <para>
+    /// The group's name and passphrase come from the meeting (<see cref="GroupCredentials.ForMeeting"/>), and a pairing's
+    /// meeting from the code one device shows: only a device that was shown it can work out where to go.
+    /// </para>
+    /// </remarks>
+    public void MeetFor(Meeting meeting, TimeSpan forHowLong)
+    {
+        if (_disposed || !_group.IsSupported) return;
+        _oneOff = new OneOff(meeting, Now() + forHowLong);
+        T($"meeting a device being paired at {GroupCredentials.ForMeeting(meeting)?.NetworkName ?? "nowhere"} for up to {forHowLong.TotalMinutes:0.#} min");
+        Kick("bring the pairing's group up");
+    }
+
+    /// <summary>The one-off meeting is over: let its group go and go back to the Circle's.</summary>
+    public void EndMeeting(Meeting meeting)
+    {
+        if (_oneOff is not { } held || !string.Equals(held.Meeting.Rendezvous, meeting.Rendezvous, StringComparison.Ordinal)) return;
+        _oneOff = null;
+        Kick("go back to the Circle's group after the pairing");
+    }
+
+    // At once rather than at the next pass — where the radio is being kept up at all (Wi-Fi Direct switched on).
+    private void Kick(string what)
+    {
+        if (_disposed || Volatile.Read(ref _keepingUp) == 0) return;
+        _ = Task.Run(async () =>
+        {
+            try { await BringUpAsync().ConfigureAwait(false); }
+            catch (Exception ex) { _log.LogDebug(ex, "[FastRadio] {What}", what); }
+        });
+    }
+
+    /// <summary>
+    /// A one-off meeting, ahead of the Circle: the device that opens hosts and the other joins, until either has been
+    /// refused <see cref="StandInAfter"/> times — then they swap. AngelDust's radio will not host at all (2026-12-03),
+    /// and a pairing lasts minutes, not the hours the Circle's stand-in has.
+    /// </summary>
+    private async Task HoldOneOffAsync(OneOff held, CancellationToken cancellationToken)
+    {
+        var credentials = GroupCredentials.ForMeeting(held.Meeting);
+        if (!WifiDirectCredentials.IsUsable(credentials))
+        {
+            T("cannot work out where to meet the device being paired");
+            return;
+        }
+
+        var name = credentials!.NetworkName;
+        if (string.Equals(_currentGroup, name, StringComparison.Ordinal) && _group.IsInGroup) return;
+        _currentGroup = null;
+
+        var hosting = held.Meeting.IStart != held.Swapped;
+        bool up;
+        if (hosting)
+        {
+            T($"hosting {name} for the device being paired");
+            up = await _group.HostAsync(credentials, cancellationToken).ConfigureAwait(false) is not null;
+        }
+        else
+        {
+            T($"joining {name}, where the device being paired is");
+            up = await _group.JoinAsync(credentials, cancellationToken).ConfigureAwait(false);
+        }
+
+        if (up)
+        {
+            _currentGroup = name;
+            _oneOffGroup = name;
+            held.Refused = 0;
+            T(hosting ? $"hosting {name} — the device being paired can join it now" : $"on {name} with the device being paired");
+            return;
+        }
+
+        if (++held.Refused >= StandInAfter)
+        {
+            held.Swapped = !held.Swapped;
+            held.Refused = 0;
+            T($"{name} did not come up — {(hosting ? "joining it instead, for the other device to host" : "hosting it here instead")}");
+        }
+        else
+        {
+            T($"{name} is not up yet — trying again shortly");
         }
     }
 

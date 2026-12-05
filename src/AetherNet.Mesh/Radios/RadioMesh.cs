@@ -246,15 +246,54 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
         return false;
     }
 
-    /// <summary>Is this wire address that person, either proven in-session or derivable from their key?</summary>
+    /// <summary>
+    /// Is this wire address that person: their tag itself (the network both are on names a peer by its tag), proven
+    /// in-session, or derivable from their key?
+    /// </summary>
     private bool IsPerson(string address, string aetherTag)
     {
+        if (string.Equals(address, aetherTag, StringComparison.Ordinal)) return true;
+
         lock (_gate)
         {
             if (_known.TryGetValue(address, out var known) && known == aetherTag) return true;
         }
 
         return string.Equals(_circle?.Recognise(address), aetherTag, StringComparison.Ordinal);
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyCollection<string> LinkedPeople
+    {
+        get
+        {
+            var people = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var r in _order)
+            {
+                if (!r.IsLinked) continue;
+                foreach (var address in r.Peers)
+                {
+                    if (PersonAt(address) is { } person) people.Add(person);
+                }
+            }
+
+            return people;
+        }
+    }
+
+    /// <summary>
+    /// The person at a wire address: proven in-session, derivable from their key, or the address itself where the network
+    /// both are on names a peer by its tag. Null for a link that has not said who it is yet.
+    /// </summary>
+    private string? PersonAt(string address)
+    {
+        lock (_gate)
+        {
+            if (_known.TryGetValue(address, out var known)) return known;
+        }
+
+        if (_circle?.Recognise(address) is { Length: > 0 } recognised) return recognised;
+        return AetherNet.Identity.AetherNetTag.TryParse(address, out var tag) ? tag.Value : null;
     }
 
     /// <summary>How many packets this device has carried for other people.</summary>
@@ -643,9 +682,51 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
     /// <summary>
     /// Send in a named lane, so a phone call is never queued behind a file transfer.
     /// </summary>
-    public async Task<bool> SendPacketAsync(byte[] packetBytes, SendLane lane)
+    public Task<bool> SendPacketAsync(byte[] packetBytes, SendLane lane) => SendAsync(packetBytes, lane, onlyToThem: false);
+
+    /// <inheritdoc />
+    public Task<bool> SendPacketToPersonAsync(byte[] packetBytes) => SendAsync(packetBytes, LaneFor(packetBytes), onlyToThem: true);
+
+    private async Task<bool> SendAsync(byte[] packetBytes, SendLane lane, bool onlyToThem)
     {
+        // Who it is for, read before HideIdentity puts a rotating address where their tag was.
+        var to = DestinationOf(packetBytes);
         packetBytes = HideIdentity(packetBytes);
+
+        // To that person, on the best radio that holds them. Every radio used to send to its own main peer — whoever
+        // linked last — whatever the packet was addressed to, so with two peers linked a message reached the one it
+        // was for only by luck, and the other dropped it after the sender had counted it sent (found 2026-12-04).
+        if (to is not null)
+        {
+            var held = false;
+            foreach (var r in Candidates())
+            {
+                if (!r.IsLinked) continue;
+                foreach (var address in r.Peers)
+                {
+                    if (!IsPerson(address, to)) continue;
+                    held = true;
+                    var ok = await r.SendToAsync(address, packetBytes, lane).ConfigureAwait(false);
+                    Handed($"app→radio {packetBytes.Length}B {lane} on {r.Name} to {to} sent={ok}");
+                    if (ok) return true;
+                }
+            }
+
+            // Held, and no send to them went: a failure, said as one — not their bytes handed to somebody else, who
+            // would drop them while this side counted them sent.
+            if (held) return false;
+
+            // Not linked at all, and the packet is a message: nobody else is given it as if they were the person
+            // (SendPacketToPersonAsync says why). The store-and-forward layer keeps it.
+            if (onlyToThem)
+            {
+                Handed($"app→radio {packetBytes.Length}B {lane}: {to} is not linked — kept back, not handed to another phone");
+                return false;
+            }
+        }
+
+        // Nobody linked can be named as them — a broadcast, a relay's to carry, or a link that has not said who it is
+        // yet: the widest radio's peer, as before.
         foreach (var r in Candidates())
         {
             var ok = await r.SendAsync(packetBytes, lane).ConfigureAwait(false);
@@ -653,6 +734,20 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
             if (ok) return true;
         }
         return false;
+    }
+
+    /// <summary>
+    /// Who a packet is for, as a person: its stable tag, or the tag behind a rotating address this device can name. Null
+    /// for a broadcast, or bytes that are not a packet.
+    /// </summary>
+    private string? DestinationOf(byte[] bytes)
+    {
+        MeshPacket packet;
+        try { packet = PacketSerializer.Deserialize(bytes); }
+        catch { return null; }
+
+        if (string.IsNullOrEmpty(packet.DestinationUhid)) return null;
+        return _circle?.Recognise(packet.DestinationUhid) ?? packet.DestinationUhid;
     }
 
     /// <summary>

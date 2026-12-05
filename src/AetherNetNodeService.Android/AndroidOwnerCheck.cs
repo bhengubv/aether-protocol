@@ -31,11 +31,18 @@ public sealed class AndroidOwnerCheck : IOwnerCheck
     private static TaskCompletionSource<OwnerCheck>? _waitingForResult;
 
     private readonly Func<Activity?> _currentActivity;
+    private readonly bool _strong;
 
     /// <param name="currentActivity">The activity on screen right now — the check is shown on top of it.</param>
-    public AndroidOwnerCheck(Func<Activity?> currentActivity)
+    /// <param name="strong">
+    /// Only the checks the phone vouches for in its secure hardware: the PIN, pattern or password, or a fingerprint or
+    /// face the phone calls strong. Those are what make a key kept behind the screen lock usable — AetherNetService's
+    /// own lock is one — and a face the phone calls weak is not offered.
+    /// </param>
+    public AndroidOwnerCheck(Func<Activity?> currentActivity, bool strong = false)
     {
         _currentActivity = currentActivity ?? throw new ArgumentNullException(nameof(currentActivity));
+        _strong = strong;
     }
 
     public Task<OwnerCheck> ConfirmAsync(string reason, CancellationToken cancellationToken = default)
@@ -55,7 +62,7 @@ public sealed class AndroidOwnerCheck : IOwnerCheck
                 {
                     try
                     {
-                        AskWithSystemSheet(activity, reason, answer, cancellationToken);
+                        AskWithSystemSheet(activity, reason, _strong, answer, cancellationToken);
                         return;
                     }
                     catch (Exception)
@@ -87,7 +94,7 @@ public sealed class AndroidOwnerCheck : IOwnerCheck
     }
 
     [SupportedOSPlatform("android29.0")]
-    private static void AskWithSystemSheet(Activity activity, string reason, TaskCompletionSource<OwnerCheck> answer, CancellationToken cancellationToken)
+    private static void AskWithSystemSheet(Activity activity, string reason, bool strong, TaskCompletionSource<OwnerCheck> answer, CancellationToken cancellationToken)
     {
         var builder = new BiometricPrompt.Builder(activity)
             .SetTitle(Title)
@@ -95,7 +102,8 @@ public sealed class AndroidOwnerCheck : IOwnerCheck
 
         // Fingerprint or face if the phone has one, and the phone's own PIN, pattern or password either way.
         if (OperatingSystem.IsAndroidVersionAtLeast(30))
-            builder.SetAllowedAuthenticators((int)(BiometricManagerAuthenticators.BiometricWeak | BiometricManagerAuthenticators.DeviceCredential));
+            builder.SetAllowedAuthenticators((int)((strong ? BiometricManagerAuthenticators.BiometricStrong : BiometricManagerAuthenticators.BiometricWeak)
+                | BiometricManagerAuthenticators.DeviceCredential));
         else
             builder.SetDeviceCredentialAllowed(true);
 

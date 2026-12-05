@@ -200,6 +200,187 @@ public sealed class RoutesTests : IDisposable
         public bool Open() => true;
     }
 
+    /// <summary>
+    /// AetherNet works only on a device with a screen lock and opens nothing until that lock has been passed since it
+    /// started. While it is locked the person is told so, in the service's own words, and the phone's own prompt is put
+    /// up over the app at once — then, unlocked, the app goes on.
+    /// </summary>
+    [Fact]
+    public void While_AetherNet_is_locked_the_person_is_told_and_the_phone_own_prompt_is_put_up()
+    {
+        var line = new LockedLine(global::AetherNetNodeService.NodeLockWords.Locked);
+        var settings = UseLocked(line);
+
+        var cut = _ctx.RenderComponent<Routes>();
+
+        cut.WaitForAssertion(() => Assert.Equal(global::AetherNetNodeService.NodeLockWords.Locked, cut.Find("p").TextContent));
+        Assert.Contains(global::AetherNetNodeService.NodeLockWords.AskUnlock, settings.Asked);
+        Assert.Equal("Unlock", cut.Find("button").TextContent);
+
+        // Asked again each second while locked, so the unlock is heard within a couple.
+        line.Unlock();
+        cut.WaitForAssertion(() => Assert.True(line.IsConnected), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.DoesNotContain(global::AetherNetNodeService.NodeLockWords.Locked, cut.Markup), TimeSpan.FromSeconds(5));
+    }
+
+    /// <summary>
+    /// The app reaches AetherNetService as it starts, before this screen is made, and a locked one says so once. Heard by
+    /// nothing, the screen joined a wait that had already been told and said "Reaching AetherNetService…" for good, with
+    /// no Unlock, on AngelDust and PixieDust (2026-12-04).
+    /// </summary>
+    [Fact]
+    public void Locked_before_the_screen_listened_the_person_is_still_told_and_the_phone_own_prompt_is_put_up()
+    {
+        var line = new LockedLine(global::AetherNetNodeService.NodeLockWords.Locked);
+        var settings = UseLocked(line);
+
+        // As the app does at start (MauiProgram.ReachAsync): reached, and told it is locked, before any screen listens.
+        _ = line.ConnectAsync();
+        Assert.True(SpinWait.SpinUntil(() => ServiceMenu.LockOf(line) is not null, TimeSpan.FromSeconds(5)));
+
+        var cut = _ctx.RenderComponent<Routes>();
+
+        cut.WaitForAssertion(() => Assert.Equal(global::AetherNetNodeService.NodeLockWords.Locked, cut.Find("p").TextContent));
+        Assert.Equal("Unlock", cut.Find("button").TextContent);
+        Assert.Equal(global::AetherNetNodeService.NodeLockWords.AskUnlock, Assert.Single(settings.Asked));
+
+        line.Unlock();
+        cut.WaitForAssertion(() => Assert.True(line.IsConnected), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.DoesNotContain(global::AetherNetNodeService.NodeLockWords.Locked, cut.Markup), TimeSpan.FromSeconds(5));
+        Assert.Null(ServiceMenu.LockOf(line));
+    }
+
+    /// <summary>
+    /// AetherNetService updated under a running Aether (PixieDust, 5 December): reached, then gone, then back locked. The
+    /// pages stayed up, the next one asked the service that was gone, and "Something went wrong" until Reload. Told the line
+    /// was lost, the app goes back to reaching it — and, locked, says so and puts up the phone's own prompt — then goes on.
+    /// </summary>
+    [Fact]
+    public void A_service_that_goes_away_takes_the_app_back_to_reaching_it_and_to_the_unlock()
+    {
+        var line = new LockedLine(global::AetherNetNodeService.NodeLockWords.Locked);
+        var settings = UseLocked(line);
+        line.Unlock();
+        var cut = _ctx.RenderComponent<Routes>();
+        cut.WaitForAssertion(() => Assert.True(line.IsConnected), TimeSpan.FromSeconds(5));
+        Assert.DoesNotContain(global::AetherNetNodeService.NodeLockWords.Locked, cut.Markup);
+
+        line.GoneAndBackLocked();
+
+        cut.WaitForAssertion(() => Assert.Equal(global::AetherNetNodeService.NodeLockWords.Locked, cut.Find("p").TextContent), TimeSpan.FromSeconds(5));
+        Assert.Equal("Unlock", cut.Find("button").TextContent);
+        Assert.Contains(global::AetherNetNodeService.NodeLockWords.AskUnlock, settings.Asked);
+
+        line.Unlock();
+        cut.WaitForAssertion(() => Assert.True(line.IsConnected), TimeSpan.FromSeconds(5));
+        cut.WaitForAssertion(() => Assert.DoesNotContain(global::AetherNetNodeService.NodeLockWords.Locked, cut.Markup), TimeSpan.FromSeconds(5));
+    }
+
+    [Fact]
+    public void A_device_with_no_screen_lock_is_sent_to_set_one()
+    {
+        var line = new LockedLine(global::AetherNetNodeService.NodeLockWords.NoScreenLock);
+        var settings = UseLocked(line);
+
+        var cut = _ctx.RenderComponent<Routes>();
+
+        cut.WaitForAssertion(() => Assert.Equal(global::AetherNetNodeService.NodeLockWords.NoScreenLock, cut.Find("p").TextContent));
+        Assert.Contains(global::AetherNetNodeService.NodeLockWords.AskScreenLock, settings.Asked);
+        Assert.Equal("Set a screen lock", cut.Find("button").TextContent);
+    }
+
+    [Fact]
+    public void A_key_the_phone_destroyed_asks_for_the_24_words()
+    {
+        var line = new LockedLine(global::AetherNetNodeService.NodeLockWords.KeyLost);
+        UseLocked(line);
+
+        var cut = _ctx.RenderComponent<Routes>();
+
+        cut.WaitForAssertion(() => Assert.Contains("key is gone", cut.Find("h1").TextContent));
+        Assert.NotNull(cut.Find("textarea"));
+        Assert.Contains("Restore", cut.Markup);
+        Assert.Contains("Start again", cut.Markup);
+    }
+
+    private AskingSettings UseLocked(LockedLine line)
+    {
+        var menu = new ServiceMenu(line);
+        _ctx.Services.AddSingleton<IServiceCall>(line);
+        _ctx.Services.AddSingleton(menu);
+        _ctx.Services.AddSingleton(new WarmUpService(menu));
+        _ctx.Services.AddSingleton(new AetherStore(menu));
+        var settings = new AskingSettings();
+        _ctx.Services.AddSingleton<global::AetherNetNodeService.Client.IAetherNetServiceSettings>(settings);
+        return settings;
+    }
+
+    /// <summary>
+    /// A line to an AetherNetService that is locked: every request answered NodeLocked in the given words until
+    /// <see cref="Unlock"/>, then the warm-up, still running. Connecting waits for the menu as a phone's line does —
+    /// one wait per line, which every later connect joins, so a screen made after it started is told nothing new.
+    /// </summary>
+    private sealed class LockedLine(string words) : IServiceCall
+    {
+        private static readonly byte[] StillWarming =
+            JsonSerializer.SerializeToUtf8Bytes(new { found = Array.Empty<object>(), isWarm = false, steps = Array.Empty<object>() }, ServiceMenu.Json);
+
+        private volatile bool _locked = true;
+        private readonly object _gate = new();
+        private Task? _answering;
+
+        public void Unlock() => _locked = false;
+
+        /// <summary>AetherNetService updated under the app: gone, and back locked, as every start is.</summary>
+        public void GoneAndBackLocked()
+        {
+            _locked = true;
+            IsConnected = false;
+            lock (_gate) _answering = null;
+            Disconnected?.Invoke();
+        }
+
+        public bool IsConnected { get; private set; }
+
+        public event Action? Connected;
+
+        public event Action? Disconnected;
+
+        public event Action<int, byte[]>? Told { add { } remove { } }
+
+        // As AndroidServiceCall: a wait that gave up is tried afresh; one still waiting is joined.
+        public Task ConnectAsync(CancellationToken cancellationToken = default)
+        {
+            Task answering;
+            lock (_gate)
+            {
+                if (_answering is null || _answering.IsFaulted || _answering.IsCanceled) _answering = AnsweringAsync();
+                answering = _answering;
+            }
+
+            return answering.WaitAsync(cancellationToken);
+        }
+
+        private async Task AnsweringAsync()
+        {
+            await ServiceMenu.UntilAnsweringAsync(this);
+            IsConnected = true;
+            Connected?.Invoke();
+        }
+
+        public byte[] Call(int code, byte[]? args = null)
+        {
+            if (_locked) throw new global::AetherNetNodeService.AetherNodeException(global::AetherNetNodeService.AetherNodeErrorCode.NodeLocked, words);
+            return (global::AetherNetNodeService.Ipc.NodeOp)code == global::AetherNetNodeService.Ipc.NodeOp.GetWarmUp ? StillWarming : [];
+        }
+
+        public Task<byte[]> CallAsync(int code, byte[]? args = null, CancellationToken cancellationToken = default)
+        {
+            try { return Task.FromResult(Call(code, args)); }
+            catch (Exception ex) { return Task.FromException<byte[]>(ex); }
+        }
+    }
+
     /// <summary>A line to AetherNetService that never gets an answer.</summary>
     private sealed class SilentLine(string why) : IServiceCall
     {

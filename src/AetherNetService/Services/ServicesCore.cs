@@ -51,6 +51,25 @@ internal static class ServicesCore
 
         Add(services, Path.Combine(dir, "services"));
 
+        // Pairing the person's own devices (IDENTITY_AND_DATA_SOVEREIGNTY.md §3): answered from this list, as every request
+        // is, but run on the node's own messaging, radios and sealed device list. The radio this list holds is a stand-in
+        // that carries nothing, and pairing over it would wait for ever.
+        services.AddSingleton(nodeServices.GetRequiredService<AetherNetNodeService.Host.Devices.OwnDevices>());
+        services.AddSingleton(sp => new AetherNetNodeService.Host.Devices.DevicePairing(
+            nodeServices.GetRequiredService<AetherNet.Identity.INodeIdentity>(),
+            nodeServices.GetRequiredService<AetherNet.Messaging.IMessagingService>(),
+            nodeServices.GetRequiredService<AetherNet.Mesh.IRadioMesh>(),
+            sp.GetRequiredService<AetherNetNodeService.Host.Devices.OwnDevices>(),
+            new AetherNetNodeService.Host.Devices.ContactsForPairing(sp.GetRequiredService<ContactService>()),
+            // Each end takes its own yes: "Add a device" where a code is read, "Pair this device" where one is shown.
+            nodeServices.GetService<OwnerConfirmations>() is { } confirmations
+                ? purpose => confirmations.Take(purpose)
+                : null,
+            ThisDevice(),
+            sp.GetService<ILogger<AetherNetNodeService.Host.Devices.DevicePairing>>(),
+            // The node's radios, not this list's stand-ins: device to device over Wi-Fi Direct, and the network.
+            meetings: nodeServices.GetService<AetherNet.Mesh.IOneOffMeetings>()));
+
         var built = services.BuildServiceProvider();
         Services = built;
         _ = Task.Run(() =>
@@ -62,6 +81,30 @@ internal static class ServicesCore
             Warm(built);
         });
         return built;
+    }
+
+    /// <summary>
+    /// What this device is called on the person's other devices: the name the person sees for it in the phone's own
+    /// settings, or the computer's name. Not the model number: a Redmi 12 calls itself 23053RN02Y.
+    /// </summary>
+    private static string ThisDevice()
+    {
+#if ANDROID
+        try
+        {
+            var named = global::Android.Provider.Settings.Global.GetString(
+                global::Android.App.Application.Context.ContentResolver, "device_name");
+            if (!string.IsNullOrWhiteSpace(named)) return named.Trim();
+        }
+        catch (Exception)
+        {
+            // Some phones keep it elsewhere; the model is still a name.
+        }
+
+        return global::Android.OS.Build.Model ?? "Phone";
+#else
+        return Environment.MachineName;
+#endif
     }
 
     private static void Add(IServiceCollection services, string dataDir)
@@ -249,6 +292,8 @@ internal static class ServicesCore
         Warm("identity", () => app.GetService<IIdentityService>());
         Warm("cards", () => app.GetService<IContentStore>());
         Warm("contacts", () => app.GetService<ContactService>());
+        // Listening from the start, so a pairing reaches this device whichever app shows or reads the code.
+        Warm("devices", () => app.GetService<AetherNetNodeService.Host.Devices.DevicePairing>());
         Warm("node contacts", () => app.GetService<NodeContactSync>()?.SyncInBackground());
         Warm("attachments", () =>
         {

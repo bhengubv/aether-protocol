@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System.Text.Json;
 using AetherNet.Mesh;
+using AetherNetNodeService.Host;
 
 namespace AetherNetService;
 
@@ -20,10 +21,27 @@ internal sealed class NodeMeshStore : IPeerRoutingKeyStore, IProxyDirectoryStore
     private readonly Dictionary<string, byte[]> _routingKeys;
     private readonly Dictionary<string, bool> _flags;
 
-    public NodeMeshStore(string directory)
+    private readonly SealedFiles? _sealed;
+
+    /// <param name="directory">AetherNetService's own directory.</param>
+    /// <param name="files">
+    /// The files sealed with AetherNetService's data key. The routing keys recognise each contact behind a rotating
+    /// address, so read off the device they would let anybody follow those contacts: they are kept sealed. Files kept in
+    /// the clear before the lock are moved in on the first start. Null keeps them in the clear (tests).
+    /// </param>
+    public NodeMeshStore(string directory, SealedFiles? files = null)
     {
-        _keysPath = Path.Combine(directory, "aether-node-routing-keys.json");
-        _flagsPath = Path.Combine(directory, "aether-node-flags.json");
+        _sealed = files;
+        var plainKeys = Path.Combine(directory, "aether-node-routing-keys.json");
+        var plainFlags = Path.Combine(directory, "aether-node-flags.json");
+        _keysPath = files is null ? plainKeys : Path.Combine(directory, "aether-node-routing-keys.sealed");
+        _flagsPath = files is null ? plainFlags : Path.Combine(directory, "aether-node-flags.sealed");
+        if (files is not null)
+        {
+            Adopt(files, plainKeys, _keysPath);
+            Adopt(files, plainFlags, _flagsPath);
+        }
+
         _routingKeys = Load<Dictionary<string, byte[]>>(_keysPath) ?? new();
         _flags = Load<Dictionary<string, bool>>(_flagsPath) ?? new();
     }
@@ -58,15 +76,38 @@ internal sealed class NodeMeshStore : IPeerRoutingKeyStore, IProxyDirectoryStore
     // correct default for an identity/transport node.
     public IReadOnlyList<ProxyContact> GetContacts() => Array.Empty<ProxyContact>();
 
-    private static T? Load<T>(string path)
+    private T? Load<T>(string path)
     {
-        try { return File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllText(path)) : default; }
-        catch { return default; }   // a corrupt file must not stop the node — treat it as empty
+        try
+        {
+            var text = _sealed is null ? (File.Exists(path) ? File.ReadAllText(path) : null) : _sealed.ReadText(path);
+            return text is null ? default : JsonSerializer.Deserialize<T>(text);
+        }
+        catch { return default; }   // a corrupt (or changed) file must not stop the node — treat it as empty
     }
 
-    private static void Persist<T>(string path, T value)
+    private void Persist<T>(string path, T value)
     {
-        try { File.WriteAllText(path, JsonSerializer.Serialize(value)); }
+        try
+        {
+            var text = JsonSerializer.Serialize(value);
+            if (_sealed is null) File.WriteAllText(path, text);
+            else _sealed.WriteText(path, text);
+        }
         catch { /* best effort; the in-memory copy stays authoritative for this run */ }
+    }
+
+    // A file kept in the clear before the lock, moved in. Unreadable, it is dropped rather than kept in the clear.
+    private static void Adopt(SealedFiles files, string plain, string sealedPath)
+    {
+        try
+        {
+            if (File.Exists(plain) && !File.Exists(sealedPath)) files.Adopt(plain, sealedPath);
+            else if (File.Exists(plain)) SealedFiles.Scrub(plain);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException)
+        {
+            // Best effort: the node starts either way, and learns the keys again inside its sessions.
+        }
     }
 }

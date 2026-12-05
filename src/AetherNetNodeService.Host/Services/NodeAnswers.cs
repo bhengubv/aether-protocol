@@ -36,6 +36,8 @@ public static class NodeAnswers
 
     private static readonly HashSet<NodeOp> Requests =
     [
+        NodeOp.LockRestore,
+        NodeOp.LockStartAgain,
         NodeOp.MeshLabClearLog,
         NodeOp.MeshLabGroupVideo,
         NodeOp.MeshLabNodes,
@@ -116,6 +118,10 @@ public static class NodeAnswers
         NodeOp.ContactSetName,
         NodeOp.ContactTryParseInvite,
         NodeOp.GetContact,
+        NodeOp.DeviceList,
+        NodeOp.DevicePairShow,
+        NodeOp.DevicePair,
+        NodeOp.DeviceForget,
         NodeOp.GroupCallDecline,
         NodeOp.GroupCallJoin,
         NodeOp.GroupCallLeave,
@@ -481,6 +487,13 @@ public static class NodeAnswers
     public static async Task<byte[]> AnswerAsync(NodeOp op, byte[] argument, CancellationToken cancellationToken = default)
     {
         var a = Args.Of(argument);
+        if (op is NodeOp.LockRestore or NodeOp.LockStartAgain)
+        {
+            return WhileLocked is { } locked
+                ? await locked(op, argument).ConfigureAwait(false)
+                : throw new AetherNodeException(AetherNodeErrorCode.Internal, "this service has no lock to restore behind");
+        }
+
         switch (op)
         {
             case NodeOp.MeshLabClearLog:
@@ -879,6 +892,47 @@ public static class NodeAnswers
             case NodeOp.ContactAdd:
             {
                 return Bytes(await Get<global::AetherNetNodeService.Host.ContactService>().AddAsync(a.Get<string>("tagOrInvite"), a.Get<string>("via"), a.Get<string?>("displayName", null)));
+            }
+
+            case NodeOp.DeviceList:
+            {
+                return Bytes(Get<global::AetherNetNodeService.Host.Devices.DevicePairing>().Devices.Select(global::AetherNetNodeService.Host.Devices.DeviceView.Of).ToList());
+            }
+
+            case NodeOp.DevicePairShow:
+            {
+                try
+                {
+                    return Bytes(await Get<global::AetherNetNodeService.Host.Devices.DevicePairing>().ShowCardAsync(cancellationToken));
+                }
+                catch (global::AetherNetNodeService.Host.Devices.PairingException ex) when (ex.Message == NodeLockWords.ConfirmFirst)
+                {
+                    // Showing this device's code is confirmed on this device too, on AetherNetService's own prompt.
+                    throw new AetherNodeException(AetherNodeErrorCode.NodeLocked, ex.Message);
+                }
+            }
+
+            case NodeOp.DevicePair:
+            {
+                try
+                {
+                    var paired = await Get<global::AetherNetNodeService.Host.Devices.DevicePairing>().PairAsync(a.Get<string>("card"), cancellationToken);
+                    return Bytes(global::AetherNetNodeService.Host.Devices.DeviceView.Of(paired));
+                }
+                catch (global::AetherNetNodeService.Host.Devices.PairingException ex) when (ex.Message == NodeLockWords.ConfirmFirst)
+                {
+                    // The person did not confirm on AetherNetService's own prompt, as for the recovery words.
+                    throw new AetherNodeException(AetherNodeErrorCode.NodeLocked, ex.Message);
+                }
+                catch (global::AetherNetNodeService.Host.Devices.PairingException ex)
+                {
+                    throw new AetherNodeException(AetherNodeErrorCode.Internal, ex.Message);
+                }
+            }
+
+            case NodeOp.DeviceForget:
+            {
+                return Bytes(await Get<global::AetherNetNodeService.Host.Devices.DevicePairing>().ForgetAsync(a.Get<string>("tag"), cancellationToken));
             }
 
             case NodeOp.ContactDisplayName:
@@ -3210,6 +3264,18 @@ public static class NodeAnswers
         }
         try
         {
+            if (Find<global::AetherNetNodeService.Host.Devices.OwnDevices>() is { } ownDevices)
+            {
+                var x = ownDevices;
+                x.Changed += () => Tell(NodeOp.EventDevices, () => x.All.Select(global::AetherNetNodeService.Host.Devices.DeviceView.Of).ToList());
+            }
+        }
+        catch (Exception ex)
+        {
+            _log?.LogWarning(ex, "The person's devices did not load, so a change to them is not passed on");
+        }
+        try
+        {
             if (Find<global::AetherNetNodeService.Host.GroupCallService>() is { } groupCallService)
             {
                 var x = groupCallService;
@@ -3490,8 +3556,22 @@ public static class NodeAnswers
     }
 
     private static T Get<T>() where T : notnull
-        => (_services ?? throw new AetherNodeException(AetherNodeErrorCode.NodeUnavailable, "AetherNetService is still starting"))
-            .GetRequiredService<T>();
+        => (_services ?? throw NotYetAnswer()).GetRequiredService<T>();
+
+    /// <summary>
+    /// What a request is told before the classes are made: "still starting", unless the service says otherwise — while
+    /// AetherNet is locked, that it is locked, and why.
+    /// </summary>
+    public static Func<AetherNodeException>? NotYet { get; set; }
+
+    /// <summary>
+    /// The requests answered while AetherNet is locked, before any class is made: putting the identity back from the 24
+    /// words, or starting again, after the screen lock was removed. Null where the service has no lock.
+    /// </summary>
+    public static Func<NodeOp, byte[], Task<byte[]>>? WhileLocked { get; set; }
+
+    private static AetherNodeException NotYetAnswer()
+        => NotYet?.Invoke() ?? new AetherNodeException(AetherNodeErrorCode.NodeUnavailable, "AetherNetService is still starting");
 
     private static T? Find<T>() where T : class => _services?.GetService<T>();
 

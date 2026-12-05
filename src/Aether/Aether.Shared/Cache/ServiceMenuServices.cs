@@ -18,6 +18,9 @@ public static class ServiceMenuServices
         services.AddSingleton<global::Aether.Shared.Services.Cast.CastService>();
         services.AddSingleton<global::Aether.Shared.Services.ChatService>();
         services.AddSingleton<global::Aether.Shared.Services.ContactService>();
+        // The person confirms on AetherNetService's own prompt before a device is added; a head with no prompt has none.
+        services.AddSingleton(sp => new global::Aether.Shared.Services.DeviceService(
+            sp.GetRequiredService<ServiceMenu>(), sp.GetService<global::AetherNetNodeService.Client.IOwnerCheck>()));
         services.AddSingleton<global::AetherNet.Browser.Deck>();
         services.AddSingleton<global::AetherNet.Browser.Decks>();
         services.AddSingleton<global::Aether.Shared.Services.GroupCallService>();

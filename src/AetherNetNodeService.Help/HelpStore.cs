@@ -11,7 +11,8 @@ namespace AetherNetNodeService.Help;
 /// <summary>
 /// What Quiet help must not forget, in one small JSON file beside the identity: the person's help key, the guardians
 /// they chose, and the options they set. It is the person's own file in the node's own directory — the same place the
-/// identity itself lives, which the system sandboxes to this service.
+/// identity itself lives, which the system sandboxes to this service — and in AetherNetService it is sealed with the
+/// data key that only the device's own lock opens.
 /// </summary>
 public sealed class HelpStore
 {
@@ -26,13 +27,25 @@ public sealed class HelpStore
     private readonly object _gate = new();
     private Saved _saved;
 
-    public HelpStore(string directory, ILogger<HelpStore>? log = null)
+    /// <param name="directory">AetherNetService's own directory.</param>
+    /// <param name="log">Where it says what went wrong.</param>
+    /// <param name="files">
+    /// The files sealed with AetherNetService's data key. The help key is the one only the person's guardians hold, so
+    /// it is kept sealed; a file kept in the clear before the lock is moved in on the first start. Null keeps it in the
+    /// clear (tests).
+    /// </param>
+    public HelpStore(string directory, ILogger<HelpStore>? log = null, AetherNetNodeService.Host.SealedFiles? files = null)
     {
         ArgumentException.ThrowIfNullOrEmpty(directory);
         _log = log;
-        _path = Path.Combine(directory, "quiet-help.json");
-        _saved = Read(_path, log);
+        _sealed = files;
+        var plain = Path.Combine(directory, "quiet-help.json");
+        _path = files is null ? plain : Path.Combine(directory, "quiet-help.sealed");
+        if (files is not null) Adopt(files, plain, _path, log);
+        _saved = Read(_path, files, log);
     }
+
+    private readonly AetherNetNodeService.Host.SealedFiles? _sealed;
 
     /// <summary>The key only this person's guardians hold. Minted the first time it is asked for.</summary>
     public Aware.HelpKey Key
@@ -166,16 +179,33 @@ public sealed class HelpStore
         return true;
     }
 
-    private static Saved Read(string path, ILogger? log)
+    // The file kept in the clear before the lock, moved in: sealed, read back, and the plain one overwritten.
+    private static void Adopt(AetherNetNodeService.Host.SealedFiles files, string plain, string sealedPath, ILogger? log)
     {
         try
         {
-            if (File.Exists(path))
+            if (File.Exists(plain) && !File.Exists(sealedPath)) files.Adopt(plain, sealedPath);
+            else if (File.Exists(plain)) AetherNetNodeService.Host.SealedFiles.Scrub(plain);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
+            or System.Security.Cryptography.CryptographicException)
+        {
+            log?.LogWarning(ex, "Quiet help settings kept in the clear could not be sealed");
+        }
+    }
+
+    private static Saved Read(string path, AetherNetNodeService.Host.SealedFiles? files, ILogger? log)
+    {
+        try
+        {
+            var text = files is null ? (File.Exists(path) ? File.ReadAllText(path) : null) : files.ReadText(path);
+            if (text is not null)
             {
-                return JsonSerializer.Deserialize<Saved>(File.ReadAllText(path), Json) ?? new Saved();
+                return JsonSerializer.Deserialize<Saved>(text, Json) ?? new Saved();
             }
         }
-        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException
+            or System.Security.Cryptography.CryptographicException)
         {
             // Unreadable: start again rather than refuse to run. A new key means guardians need it again, which the
             // app shows, and that is better than a person who cannot ask for help at all.
@@ -195,7 +225,9 @@ public sealed class HelpStore
                 Directory.CreateDirectory(directory);
             }
 
-            File.WriteAllText(_path, JsonSerializer.Serialize(_saved, Json));
+            var text = JsonSerializer.Serialize(_saved, Json);
+            if (_sealed is null) File.WriteAllText(_path, text);
+            else _sealed.WriteText(_path, text);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

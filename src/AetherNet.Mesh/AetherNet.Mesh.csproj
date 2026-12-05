@@ -29,4 +29,9 @@
     <ProjectReference Include="../AetherNet.Browser/AetherNet.Browser.csproj" Condition="'$(TargetFramework)' == 'net10.0'" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The radio keep-up's pause is driven on a test's clock. -->
+    <InternalsVisibleTo Include="AetherNetNodeService.Host.Tests" />
+  </ItemGroup>
+
 </Project>

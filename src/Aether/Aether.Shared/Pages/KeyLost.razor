@@ -1,0 +1,113 @@
+@using System.Text.Json
+@using Aether.Shared.Cache
+@using AetherNetNodeService.Ipc
+@inject IServiceCall Line
+
+@*  AetherNet works only on a device with a screen lock, and seals what it holds with a key the device's lock opens.
+    When that lock is removed the device destroys the key, and what was sealed under it cannot be opened again here:
+    the identity, the sessions with each contact. The 24 recovery words are that identity, so they bring the same
+    AetherTag back. Or the person starts again, as a new AetherNet. Either way AetherNetService waits for the unlock
+    afterwards, and the screen before this one puts the phone's own prompt up for it.  *@
+
+<div role="alert" style="min-height: 100vh; display: flex; flex-direction: column; justify-content: center; gap: 16px; padding: 24px; max-width: 34rem; margin: 0 auto; background: var(--bg); color: var(--ink);">
+    <h1 style="margin: 0; font-size: 1.4rem; text-wrap: balance;">AetherNet's key is gone from this phone</h1>
+    <p style="margin: 0; line-height: 1.5;">
+        This phone's screen lock was removed, so the phone destroyed the key AetherNet sealed your identity with.
+        Type your 24 recovery words to bring your AetherTag back.
+    </p>
+
+    <label for="aether-words" style="font-weight: 700;">Your 24 recovery words</label>
+    <textarea id="aether-words" class="field-input" rows="5" autocomplete="off" autocapitalize="none" spellcheck="false"
+              @bind="_words" @bind:event="oninput" disabled="@_busy"
+              style="resize: vertical; font-family: ui-monospace, monospace;"></textarea>
+
+    <button class="about" @onclick="RestoreAsync" disabled="@(_busy || string.IsNullOrWhiteSpace(_words))">
+        <span class="about-body"><span class="about-t">Restore</span><span class="about-s">The same AetherTag, back on this phone</span></span>
+    </button>
+
+    @if (_restored is { } tag)
+    {
+        <p role="status" style="margin: 0;">Restoring <b>@tag</b>. Unlock this phone to finish.</p>
+    }
+
+    @if (_error is { } error)
+    {
+        <p role="status" style="margin: 0; font-weight: 700;">@error</p>
+    }
+
+    @if (!_startingAgain)
+    {
+        <button class="about" @onclick="() => _startingAgain = true" disabled="@_busy">
+            <span class="about-body"><span class="about-t">Start again</span><span class="about-s">A new AetherNet, without the words</span></span>
+        </button>
+    }
+    else
+    {
+        <p style="margin: 0; line-height: 1.5;">
+            Your old AetherTag will be gone from this phone, and the people who know it will need your new one.
+        </p>
+        <button class="about" @onclick="StartAgainAsync" disabled="@_busy">
+            <span class="about-body"><span class="about-t">Start again as a new AetherNet</span></span>
+        </button>
+        <button class="about" @onclick="() => _startingAgain = false" disabled="@_busy">
+            <span class="about-body"><span class="about-t">Keep looking for my words</span></span>
+        </button>
+    }
+</div>
+
+@code {
+    /// <summary>Called once the words are taken or a new start chosen: AetherNetService waits for the unlock then.</summary>
+    [Parameter] public EventCallback Done { get; set; }
+
+    private string? _words;
+    private string? _error;
+    private string? _restored;
+    private bool _busy;
+    private bool _startingAgain;
+
+    private async Task RestoreAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            var answer = await Line.CallAsync((int)NodeOp.LockRestore, JsonSerializer.SerializeToUtf8Bytes(new { words = _words }));
+            using var json = JsonDocument.Parse(answer);
+            _restored = json.RootElement.GetProperty("tag").GetString();
+            _words = null;
+            await Done.InvokeAsync();
+        }
+        catch (AetherNetNodeService.AetherNodeException ex)
+        {
+            // The service says which word problem it is in the person's terms ("check each word, and their order").
+            _error = ex.Message;
+        }
+        catch (Exception)
+        {
+            _error = "AetherNetService did not answer. Try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task StartAgainAsync()
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Line.CallAsync((int)NodeOp.LockStartAgain, null);
+            await Done.InvokeAsync();
+        }
+        catch (Exception)
+        {
+            _error = "AetherNetService did not answer. Try again.";
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}

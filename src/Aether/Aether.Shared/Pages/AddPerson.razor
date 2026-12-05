@@ -166,6 +166,14 @@
             var code = await _scanner.ScanAsync();
             if (string.IsNullOrWhiteSpace(code)) return;   // backed out of the camera
 
+            // A device's pairing code names a device, not a person: added here it would become a contact. It is paired
+            // where the person's devices are, with the person confirming first.
+            if (DeviceService.IsPairingCode(code))
+            {
+                _error = "That's one of your devices' pairing codes, not a person's. Pair it in Settings, Your devices.";
+                return;
+            }
+
             // AddAsync takes the whole aether://…/add?k=… invite the QR carried, verifies the key
             // derives the tag, and stores both — so a scan captures the public key a typed tag cannot.
             if (await Contacts.AddAsync(code, via: "scan"))

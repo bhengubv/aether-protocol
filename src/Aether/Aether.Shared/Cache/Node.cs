@@ -173,8 +173,11 @@ namespace AetherNet.Identity
     /// </summary>
     public sealed class NodeIdentityRecoveryFromService(ServiceMenu menu, AetherNetNodeService.Client.IOwnerCheck owner) : INodeIdentityRecovery
     {
-        /// <summary>What the phone's own confirm screen says the check is for.</summary>
-        private const string Reason = "Show your 24 recovery words";
+        /// <summary>
+        /// What the phone's own confirm screen says the check is for — and, on a phone, what AetherNetService records the
+        /// person confirmed, so the same words on both sides.
+        /// </summary>
+        private const string Reason = AetherNetNodeService.NodeLockWords.ShowRecoveryWords;
 
         /// <exception cref="AetherNetNodeService.Client.OwnerNotConfirmedException">The phone did not confirm its owner; nothing was asked or shown.</exception>
         /// <exception cref="NodeIdentityUnavailableException">The identity is there but cannot be opened right now.</exception>
@@ -193,6 +196,12 @@ namespace AetherNet.Identity
             catch (AetherNetNodeService.AetherNodeException ex) when (ex.Code == AetherNetNodeService.AetherNodeErrorCode.NodeUnavailable)
             {
                 throw new NodeIdentityUnavailableException(ex.Message, ex);
+            }
+            catch (AetherNetNodeService.AetherNodeException ex) when (ex.Code == AetherNetNodeService.AetherNodeErrorCode.NodeLocked)
+            {
+                // AetherNetService did not see the person confirm on its own prompt (the minute ran out, or another app
+                // asked in between): not shown, as when the phone's check says no.
+                throw new AetherNetNodeService.Client.OwnerNotConfirmedException(AetherNetNodeService.Client.OwnerCheck.NotConfirmed);
             }
             catch (AetherNetNodeService.AetherNodeException ex) when (ex.Code == AetherNetNodeService.AetherNodeErrorCode.IdentityAbsent)
             {

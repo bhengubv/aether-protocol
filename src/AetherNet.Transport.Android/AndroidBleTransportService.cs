@@ -231,6 +231,7 @@ public sealed class AndroidBleTransportService : IRadio, IDisposable
         {
             L($"meeting {meeting.PeerTag} — advertising for them alone");
             ServiceUuid = wanted;
+            StopTrustingTheListen();
 
             // The old service and the old scan filter are for somebody else now.
             if (_linked || _gatt is not null || _peripheralPeer is not null)
@@ -264,6 +265,13 @@ public sealed class AndroidBleTransportService : IRadio, IDisposable
         if (Blocker is { } missing) { L(missing); return; }
         if (LinkLooksAlive()) { L("already linked"); return; }
 
+        // Already advertising and scanning for this meeting, and nobody has come yet: leave it up. It was torn down
+        // and built again on every pass — every thirty seconds, for as long as nobody was in range — and each time the
+        // phone's Bluetooth service made and kept new objects for it, until AetherNetService ran out of memory (AngelDust,
+        // every two and a half to three hours; Redmi12's process gained a binder a pass). A listen is refreshed after
+        // ListenFreshFor, and built again at once when a link dies, the meeting changes, or the phone refuses it.
+        if (StillListening()) { NoticeTheQuiet(); return; }
+
         // Rebuild, and ignore the disconnects our own teardown provokes.
         _relinking = true;
         try
@@ -276,9 +284,33 @@ public sealed class AndroidBleTransportService : IRadio, IDisposable
             StartCentral();
             StartWatchdog();
             NoticeTheQuiet();
+            _listeningFor = ServiceUuid;
+            _listeningSince = DateTimeOffset.UtcNow;
         }
         finally { _relinking = false; }
     }
+
+    /// <summary>The service this radio is advertising and scanning for while nobody is linked; null when it is not.</summary>
+    private UUID? _listeningFor;
+
+    /// <summary>When the listen now up was built.</summary>
+    private DateTimeOffset _listeningSince = DateTimeOffset.MinValue;
+
+    /// <summary>How long a listen with nobody coming is kept before it is built again, in case the stack went quiet.</summary>
+    private static readonly TimeSpan ListenFreshFor = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// Advertising (where this phone can) and scanning for the meeting it was told, with nobody linked and nobody
+    /// connecting — the state a pass should leave alone.
+    /// </summary>
+    private bool StillListening()
+        => !_linked && _gatt is null && _peripheralPeer is null
+           && _listeningFor is { } listening && listening.Equals(ServiceUuid)
+           && _scanCallback is not null && (_gattServer is not null || !CanBeFound)
+           && DateTimeOffset.UtcNow - _listeningSince < ListenFreshFor;
+
+    /// <summary>The listen is no longer what is up: the next pass builds it again.</summary>
+    private void StopTrustingTheListen() => _listeningFor = null;
 
     /// <summary>
     /// Is this link actually carrying traffic, or does it only look connected?
@@ -338,6 +370,7 @@ public sealed class AndroidBleTransportService : IRadio, IDisposable
     private void ResetLink(string why)
     {
         L($"link reset ({why})");
+        StopTrustingTheListen();
 
         _linked = false;
         _peerTag = null;
@@ -488,6 +521,7 @@ public sealed class AndroidBleTransportService : IRadio, IDisposable
     {
         if (_linked || _gatt is not null) return;      // one connection only
         L($"central: peer found ({device.Address}); connecting");
+        StopTrustingTheListen();   // the scan stops here; a connection that fails has to start it again
         try { _scanner?.StopScan(_scanCallback); } catch { }
         _gatt = device.ConnectGatt(AndroidApp.Context, false, new ClientCb(this), BluetoothTransports.Le);
     }
@@ -526,8 +560,37 @@ public sealed class AndroidBleTransportService : IRadio, IDisposable
 
     private void OnServerWrite(BluetoothDevice device, byte[] value)
     {
-        _peripheralPeer = device;
+        KeepPeripheral(device);
         HandleFrame(value, notifyBack: true);
+    }
+
+    /// <summary>
+    /// Keep the phone that is writing to us as the one to notify back — once.
+    /// </summary>
+    /// <remarks>
+    /// Android hands every server callback a new <see cref="BluetoothDevice"/>, even for the same phone. Keeping each new
+    /// one dropped the one kept before to the garbage collector, which never frees its native block (<see
+    /// cref="JavaPeers"/> says why): one block for every packet received. The copy kept already stays, because a send
+    /// may be using it right now; the new one, which nothing else has seen, is let go.
+    /// </remarks>
+    /// <returns>The device to use from here on: the one kept.</returns>
+    private BluetoothDevice KeepPeripheral(BluetoothDevice device)
+    {
+        var kept = _peripheralPeer;
+        if (kept is not null && !ReferenceEquals(kept, device) && SameDevice(kept, device))
+        {
+            device.Dispose();
+            return kept;
+        }
+
+        _peripheralPeer = device;
+        return device;
+    }
+
+    private static bool SameDevice(BluetoothDevice a, BluetoothDevice b)
+    {
+        try { return a.Address == b.Address; }
+        catch { return false; }
     }
 
     // ── Outbound: fragment → serialised send ────────────────────────────────────
@@ -746,13 +809,20 @@ public sealed class AndroidBleTransportService : IRadio, IDisposable
         {
             // A rotating address, not an identity. Who the peer actually is arrives inside the first
             // message they send — the long-term tag never travels in clear, which is the whole point.
-            _peerErid = System.Text.Encoding.UTF8.GetString(value, 1, value.Length - 1);
+            var erid = System.Text.Encoding.UTF8.GetString(value, 1, value.Length - 1);
+
+            // Only news goes on: the same address again, on a link already up, is two phones linked both
+            // ways answering each other's answers (BleHandshakeEcho says what that did to AngelDust).
+            var (announce, answer) = BleHandshakeEcho.Decide(_linked, _peerErid, erid, cameFromACentral: notifyBack);
+            _peerErid = erid;
             _linked = true;
+            if (!announce) return;
+
             L($"linked with a peer at {_peerErid}");
             PeerLinked?.Invoke(_peerErid);
             try { _advertiser?.StopAdvertising(_advCallback); } catch { }
             try { _scanner?.StopScan(_scanCallback); } catch { }
-            if (notifyBack) EnqueueFrames(new[] { Handshake() });      // peripheral answers the handshake
+            if (answer) EnqueueFrames(new[] { Handshake() });          // peripheral answers the handshake, once
             return;
         }
 
@@ -805,6 +875,7 @@ public sealed class AndroidBleTransportService : IRadio, IDisposable
     /// </summary>
     private void ReleaseRadio()
     {
+        StopTrustingTheListen();
         try { _watchdog?.Dispose(); } catch { }
         _watchdog = null;
 
@@ -892,14 +963,35 @@ public sealed class AndroidBleTransportService : IRadio, IDisposable
 
     private sealed class AdvCallback(AndroidBleTransportService o) : AdvertiseCallback
     {
-        public override void OnStartFailure(AdvertiseFailure errorCode) => o.L($"advertise failed: {errorCode}");
+        public override void OnStartFailure(AdvertiseFailure errorCode)
+        {
+            o.L($"advertise failed: {errorCode}");
+            o.StopTrustingTheListen();
+        }
     }
 
     private sealed class ScanCb(AndroidBleTransportService o) : ScanCallback
     {
         public override void OnScanResult(ScanCallbackType callbackType, ScanResult? result)
         {
-            if (result?.Device is { } d) o.OnPeerFound(d);
+            // Both are new Java objects for every advert heard, and neither is kept: connecting hands the device to
+            // Android, which holds its own (JavaPeers says why they are let go here).
+            if (result is null) return;
+            try
+            {
+                using var d = result.Device;
+                if (d is not null) o.OnPeerFound(d);
+            }
+            finally
+            {
+                result.Dispose();
+            }
+        }
+
+        public override void OnScanFailed(ScanFailure errorCode)
+        {
+            o.L($"scan failed: {errorCode}");
+            o.StopTrustingTheListen();
         }
     }
 
@@ -983,26 +1075,32 @@ public sealed class AndroidBleTransportService : IRadio, IDisposable
             BluetoothGattDescriptor? descriptor, bool preparedWrite, bool responseNeeded,
             int offset, byte[]? value)
         {
-            if (device is not null) o._peripheralPeer = device;
+            // Kept before answering, as it always was: the answer is what lets the far side start.
+            var peer = device is null ? null : o.KeepPeripheral(device);
             if (responseNeeded)
-                o._gattServer?.SendResponse(device, requestId, GattStatus.Success, offset, value);
+                o._gattServer?.SendResponse(peer, requestId, GattStatus.Success, offset, value);
         }
 
+        // Each of the next three is handed a new BluetoothDevice and keeps none of them: let go of here (JavaPeers
+        // says why). OnNotificationSent runs for every fragment sent.
         public override void OnNotificationSent(BluetoothDevice? device, GattStatus status)
         {
+            device?.Dispose();
             // Also not proof of life, for the same reason as OnCharacteristicWrite.
             o.OnFrameSent();   // a notify was flushed — release the next fragment
         }
 
         public override void OnMtuChanged(BluetoothDevice? device, int mtu)
         {
+            device?.Dispose();
             o._mtu = mtu;
         }
 
         public override void OnConnectionStateChange(BluetoothDevice? device, ProfileState status, ProfileState newState)
         {
-            if (device is not null && newState == ProfileState.Connected) o._peripheralPeer = device;
-            else if (newState == ProfileState.Disconnected) o.OnLinkLost("peer disconnected from our GATT server");
+            if (device is not null && newState == ProfileState.Connected) { o.KeepPeripheral(device); return; }
+            device?.Dispose();
+            if (newState == ProfileState.Disconnected) o.OnLinkLost("peer disconnected from our GATT server");
         }
     }
 }

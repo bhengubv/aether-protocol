@@ -56,17 +56,37 @@ internal sealed class RadioMeeting : INodeMeeting, ICircleContacts, IDisposable
         return string.Join(",", names);
     }
 
+    /// <summary>The person's other devices, met on the network both are on just as contacts are.</summary>
+    private readonly AetherNetNodeService.Host.Devices.OwnDevices? _own;
+
     /// <param name="nearby">The device's switch for its nearby radios; switched off, only the internet leg is kept up.</param>
     /// <param name="internetRadio">The internet leg's name in this system's radios, or null where there is none.</param>
+    /// <param name="own">The person's other devices, kept reachable on the network both are on.</param>
     public RadioMeeting(
-        IIdentityService me, IRadioMesh radio, ILogger<RadioMeeting>? log = null, INodeNearby? nearby = null, string? internetRadio = null)
+        IIdentityService me, IRadioMesh radio, ILogger<RadioMeeting>? log = null, INodeNearby? nearby = null, string? internetRadio = null,
+        AetherNetNodeService.Host.Devices.OwnDevices? own = null)
     {
         _me = me ?? throw new ArgumentNullException(nameof(me));
         _radio = radio ?? throw new ArgumentNullException(nameof(radio));
         _nearby = nearby;
         _log = log;
         _internet = internetRadio;
+        _own = own;
+        if (_own is not null) _own.Changed += Apply;
         _timer = new Timer(_ => Apply(), null, Every, Every);
+    }
+
+    /// <summary>
+    /// Meet each of the person's other devices on the network both are on. Only there: which contact the pair-by-pair
+    /// radios point at is still decided among contacts alone, so pairing a device changes nothing about who they meet.
+    /// </summary>
+    private void MeetOwnDevices(string me)
+    {
+        if (_own is null) return;
+        foreach (var device in _own.All)
+        {
+            if (Meeting.With(me, device.Tag) is { } meeting) _radio.MeetPeer(meeting);
+        }
     }
 
     public void Meet(IReadOnlyList<NodeContact> contacts)
@@ -123,14 +143,15 @@ internal sealed class RadioMeeting : INodeMeeting, ICircleContacts, IDisposable
             return;
         }
 
-        if (contacts.Count == 0) return;
-
         // The timer and a new contact list can both arrive at once; one pass at a time keeps _host honest.
         lock (_applying)
         {
             try
             {
                 var me = _me.AetherTag;
+                MeetOwnDevices(me);
+                if (contacts.Count == 0) return;
+
                 var tags = new List<string>(contacts.Count);
                 foreach (var contact in contacts)
                 {

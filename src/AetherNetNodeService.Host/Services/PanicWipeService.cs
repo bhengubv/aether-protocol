@@ -94,10 +94,21 @@ public sealed class PanicWipeService
             SafeRemove(PanicWipe.SignedPreKeyName(i));
         }
 
+        // The node's own identity and sessions, where the service seals them under a key the device's lock opens:
+        // that key destroyed, and what it sealed with it. Before this the node's key sat beside the vault, untouched.
+        try { AlsoDestroy?.Invoke(); }
+        catch { /* the rest of the wipe carries on */ }
+
         // Then everything else this phone holds — messages, contacts, sessions, the lot. This also
         // clears the setup flag, so the next launch is the wizard: a fresh install, as promised.
         _store.WipeAll();
     }
+
+    /// <summary>
+    /// What else the wipe destroys, set by the service that holds it: AetherNetService's sealed data key, and the
+    /// identity and sessions sealed under it.
+    /// </summary>
+    public static Action? AlsoDestroy { get; set; }
 
     private void SafeRemove(string name)
     {

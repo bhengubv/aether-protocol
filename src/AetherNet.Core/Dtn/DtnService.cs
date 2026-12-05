@@ -147,6 +147,10 @@ public sealed class DtnService : IDtnService
         }
     }
 
+    /// <inheritdoc />
+    public Task ForgetBundleAsync(Guid bundleId, CancellationToken cancellationToken = default)
+        => _store.RemoveAsync(bundleId, cancellationToken);
+
     public async Task<int> ExpireStaleAsync(CancellationToken cancellationToken = default)
     {
         var expired = await _store.ExpireStaleAsync(cancellationToken).ConfigureAwait(false);

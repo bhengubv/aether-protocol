@@ -1109,9 +1109,21 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
 
     // ── Sending ───────────────────────────────────────────────────────────────
 
-    public async Task<bool> SendAsync(byte[] data)
+    public Task<bool> SendAsync(byte[] data)
+        => _peers.First is { } peer ? SendToPeerAsync(peer, data) : Task.FromResult(false);
+
+    /// <summary>
+    /// Every phone linked over Aware right now, by the address its hello gave. Aware links to every phone near it that
+    /// runs this radio, so the mesh has to see all of them to send a packet to the one it is for.
+    /// </summary>
+    public IReadOnlyCollection<string> Peers => _peers.Peers;
+
+    /// <summary>To one linked phone, not to whichever linked first.</summary>
+    public Task<bool> SendToAsync(string peerAddress, byte[] data, SendLane lane) => SendToPeerAsync(peerAddress, data);
+
+    private async Task<bool> SendToPeerAsync(string peer, byte[] data)
     {
-        if (_peers.First is not { } peer || !_peers.TryGet(peer, out var link)) return false;
+        if (!_peers.TryGet(peer, out var link)) return false;
 
         try
         {

@@ -105,6 +105,49 @@ public class AetherNodeServiceTests
         Assert.Equal(new byte[] { 3 }, sig);
     }
 
+    /// <summary>
+    /// "This Signal identity is mine", signed for an app, would let the app stand in for this device in every secure
+    /// session a peer opens with it (2026-12-04): only the node vouches for its own bundle.
+    /// </summary>
+    [Fact]
+    public async Task An_app_cannot_have_the_node_vouch_for_secure_session_keys()
+    {
+        var svc = NewService(out _, out _, out _);
+        var (_, someIdentity) = AetherNet.Security.Services.Ed25519SigningService.GenerateKeyPair();
+        var body = AetherNet.PreKeys.PreKeyOwnership.SignedBody("ABCDE-FGHJK", someIdentity, new byte[32]);
+
+        var refused = await Assert.ThrowsAsync<AetherNodeException>(() => svc.SignAsync(body));
+
+        Assert.Equal(AetherNodeErrorCode.GrantDenied, refused.Code);
+    }
+
+    [Fact]
+    public async Task An_app_cannot_have_the_node_vouch_for_a_device()
+    {
+        var svc = NewService(out _, out _, out _);
+        var (_, someDevice) = AetherNet.Security.Services.Ed25519SigningService.GenerateKeyPair();
+        var linkBody = AetherNet.Security.Sync.DeviceLinkCodec.SignedBody("ABCDE-FGHJK", someDevice, 1_700_000_000_000);
+
+        var refused = await Assert.ThrowsAsync<AetherNodeException>(() => svc.SignAsync(linkBody));
+
+        Assert.Equal(AetherNodeErrorCode.GrantDenied, refused.Code);
+        // One byte more or less is not a link body, and is signed like anything else.
+        Assert.Single(await svc.SignAsync(linkBody.Concat(new byte[] { 0 }).ToArray()));
+        Assert.Single(await svc.SignAsync(linkBody[..^1]));
+    }
+
+    [Fact]
+    public async Task An_app_cannot_have_the_node_cut_a_device_off()
+    {
+        var svc = NewService(out _, out _, out _);
+        var (_, someDevice) = AetherNet.Security.Services.Ed25519SigningService.GenerateKeyPair();
+        var revocationBody = AetherNet.Security.Sync.DeviceRevocationCodec.SignedBody("ABCDE-FGHJK", someDevice, 1_700_000_000_000, "lost");
+
+        var refused = await Assert.ThrowsAsync<AetherNodeException>(() => svc.SignAsync(revocationBody));
+
+        Assert.Equal(AetherNodeErrorCode.GrantDenied, refused.Code);
+    }
+
     [Fact]
     public async Task Send_delegates_to_messaging_addressed_by_tag()
     {
@@ -227,6 +270,24 @@ public class AetherNodeServiceTests
 
         Assert.Equal(AetherNodeErrorCode.NodeUnavailable, locked.Code);
         Assert.Equal(AetherNodeErrorCode.IdentityAbsent, missing.Code);
+    }
+
+    [Fact]
+    public async Task The_words_are_handed_out_only_right_after_the_owner_confirmed_on_the_service_own_prompt()
+    {
+        // The words are the identity: an app that skipped its own check, or never had one, is told to confirm first.
+        var confirmed = false;
+        var asked = new List<string>();
+        var svc = new AetherNodeService(new FakeIdentity(), new FakeMessaging(), new FakeLink(), null, new FakeRecovery(),
+            ownerConfirmed: purpose => { asked.Add(purpose); return confirmed; });
+
+        var refused = await Assert.ThrowsAsync<AetherNodeException>(() => svc.GetRecoveryPhraseAsync());
+        Assert.Equal(AetherNodeErrorCode.NodeLocked, refused.Code);
+        Assert.Equal(NodeLockWords.ConfirmFirst, refused.Message);
+
+        confirmed = true;
+        Assert.Equal("twenty four words", await svc.GetRecoveryPhraseAsync());
+        Assert.All(asked, purpose => Assert.Equal(NodeLockWords.ShowRecoveryWords, purpose));
     }
 
     [Fact]

@@ -455,7 +455,9 @@ public sealed class ChatService
         try
         {
             var bundle = await _signal.GeneratePreKeyBundleAsync(_me.AetherTag, cancellationToken).ConfigureAwait(false);
-            _preKeys.SetLocalBundle(bundle);
+
+            // Signed by the key this device's tag is worked out from, or a peer refuses it (PreKeyOwnership).
+            _preKeys.SetLocalBundle(AetherNet.PreKeys.PreKeyOwnership.Attest(bundle, _me.PublicKey, _me.Sign));
             _bundlePublished = true;
         }
         finally

@@ -45,32 +45,7 @@ public static class AetherIncomingCall
         try
         {
             EnsureChannel(ctx);
-
-            // Tapping anywhere takes them to the app, where the in-app banner has Answer and Decline.
-            // Deliberately not action buttons that answer directly: answering needs the microphone
-            // permission prompt, which cannot be raised from a notification.
-            var open = PendingIntent.GetActivity(
-                ctx, 0,
-                ctx.PackageManager?.GetLaunchIntentForPackage(ctx.PackageName!)
-                    ?.SetFlags(ActivityFlags.NewTask | ActivityFlags.SingleTop),
-                PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
-
-            var notification = new NotificationCompat.Builder(ctx, ChannelId)
-                .SetContentTitle($"{callerTag} is calling")
-                .SetContentText("Tap to answer on Aether.")
-                .SetSmallIcon(global::Android.Resource.Drawable.StatSysPhoneCall)
-                .SetPriority(NotificationCompat.PriorityMax)
-                .SetCategory(NotificationCompat.CategoryCall)
-                .SetOngoing(true)
-                .SetAutoCancel(false)
-                .SetContentIntent(open)
-                // This is the part that takes over the screen, including over the lock screen. Android
-                // shows it full-screen on a locked or idle phone and as a heads-up otherwise, which is
-                // exactly the right call to leave to the system.
-                .SetFullScreenIntent(open, highPriority: true)
-                .Build();
-
-            NotificationManagerCompat.From(ctx).Notify(NotificationId, notification);
+            PutUp(ctx, callerTag);
         }
         catch (Exception)
         {
@@ -79,6 +54,37 @@ public static class AetherIncomingCall
         }
 
         Vibrate();
+    }
+
+    /// <summary>The call, over whatever the person is doing; tapping it opens Aether.</summary>
+    private static void PutUp(Context ctx, string callerTag)
+    {
+        // Tapping anywhere takes them to Aether, where the in-app banner has Answer and Decline.
+        // Deliberately not action buttons that answer directly: answering needs the microphone
+        // permission prompt, which cannot be raised from a notification. Aether by name: this runs in
+        // AetherNetService, whose own launch is its permission prompts. A device without Aether (a
+        // watch) has nowhere to answer, so there it only rings.
+        if (AetherApp.Open(ctx) is not { } aether) return;
+
+        var open = PendingIntent.GetActivity(
+            ctx, 0, aether, PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
+
+        var notification = new NotificationCompat.Builder(ctx, ChannelId)
+            .SetContentTitle($"{callerTag} is calling")
+            .SetContentText("Tap to answer on Aether.")
+            .SetSmallIcon(global::Android.Resource.Drawable.StatSysPhoneCall)
+            .SetPriority(NotificationCompat.PriorityMax)
+            .SetCategory(NotificationCompat.CategoryCall)
+            .SetOngoing(true)
+            .SetAutoCancel(false)
+            .SetContentIntent(open)
+            // This is the part that takes over the screen, including over the lock screen. Android
+            // shows it full-screen on a locked or idle phone and as a heads-up otherwise, which is
+            // exactly the right call to leave to the system.
+            .SetFullScreenIntent(open, highPriority: true)
+            .Build();
+
+        NotificationManagerCompat.From(ctx).Notify(NotificationId, notification);
     }
 
     /// <summary>Answered, declined, or they gave up — stop ringing the screen.</summary>

@@ -2,6 +2,7 @@
 
 using System.Linq;
 using Aether.Shared.Services;
+using Microsoft.Extensions.Logging;
 
 namespace Aether;
 
@@ -11,7 +12,7 @@ namespace Aether;
 /// add flow. A native page because our UI is Blazor in a WebView and ZXing's reader is a MAUI control,
 /// so it is pushed modally over the WebView host and popped when a code is read or the person cancels.
 /// </summary>
-public sealed class MauiQrScanner : IQrScanner
+public sealed class MauiQrScanner(ILogger<MauiQrScanner> log) : IQrScanner
 {
     public bool CanScan => true;
 
@@ -25,7 +26,7 @@ public sealed class MauiQrScanner : IQrScanner
         {
             var nav = Application.Current?.Windows.FirstOrDefault()?.Page?.Navigation;
             if (nav is null) { tcs.TrySetResult(null); return; }
-            await nav.PushModalAsync(new ScannerPage(r => tcs.TrySetResult(r)));
+            await nav.PushModalAsync(new ScannerPage(r => tcs.TrySetResult(r), log));
         });
 
         var scanned = await tcs.Task.ConfigureAwait(false);

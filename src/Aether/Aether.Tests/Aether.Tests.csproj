@@ -59,6 +59,16 @@
   </ItemGroup>
 
   <!--
+    And where the app's scanner reads a code: the head's own platform-neutral half of it (the target, the picture size,
+    the read), compiled in here because the head has no test project of its own. ZXing.Net is what it reads with, the
+    same package and version the head has through ZXing.Net.Maui.
+  -->
+  <ItemGroup>
+    <Compile Include="..\Aether\QrTarget.cs" Link="Head\QrTarget.cs" />
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+  </ItemGroup>
+
+  <!--
     The app keeps copies of the package's data types in the package's own namespaces (its cache layer), so the service's
     assemblies come in under the alias "service": without it the same name would mean two types here.
   -->

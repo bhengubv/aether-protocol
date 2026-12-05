@@ -65,6 +65,11 @@ internal sealed class MeshNodeMessaging : INodeMessaging, IDisposable
 
         // Not yet. The core has already asked for a session if that was the reason (SessionRequired); hold the
         // message until one of the triggers above says it can go.
+        //
+        // The same message again — an app trying again — takes the place of the one held, never a second place beside
+        // it. 5 December: AngelDust held two messages for the Redmi12 124 times each, an app's retry every half
+        // minute for an hour, and sent all 248 the moment a session came up.
+        bool again;
         lock (_gate)
         {
             if (!_held.TryGetValue(peer, out var list))
@@ -72,10 +77,13 @@ internal sealed class MeshNodeMessaging : INodeMessaging, IDisposable
                 _held[peer] = list = new List<Held>();
             }
 
-            list.Add(new Held(bytes, messageId));
+            var index = list.FindIndex(h => h.Id == messageId);
+            again = index >= 0;
+            if (again) list[index] = new Held(bytes, messageId);
+            else list.Add(new Held(bytes, messageId));
         }
 
-        _log?.LogInformation("Holding message {Id} for {Peer} until there is a session and a path", messageId, peer);
+        if (!again) _log?.LogInformation("Holding message {Id} for {Peer} until there is a session and a path", messageId, peer);
         return OutboundResult.Queued;
     }
 
@@ -125,7 +133,8 @@ internal sealed class MeshNodeMessaging : INodeMessaging, IDisposable
 
                 lock (_gate)
                 {
-                    _held[peer].Remove(held);
+                    // By its id: an app's retry may have put a newer copy in its place since the flush began.
+                    _held[peer].RemoveAll(h => h.Id == held.Id);
                 }
 
                 _log?.LogInformation("Sent held message {Id} to {Peer}", held.Id, peer);
@@ -143,6 +152,15 @@ internal sealed class MeshNodeMessaging : INodeMessaging, IDisposable
 
     private void OnReceived(object? sender, MeshMessage message)
     {
+        // Pairing between the person's own devices is AetherNetService's business alone (DevicePairing): never an app's
+        // message. Known by its own first bytes, because the mesh carries no message type. Hearing from them still means
+        // anything held for them can go.
+        if (AetherNetNodeService.Host.Devices.DevicePairing.IsPairing(message.EncryptedContent))
+        {
+            _ = FlushAsync(message.SenderUhid);
+            return;
+        }
+
         var from = AetherNetTag.TryParse(message.SenderUhid, out var tag) ? tag : default;
         var inbound = new InboundMessage(
             from,

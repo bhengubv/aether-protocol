@@ -1311,6 +1311,37 @@ public enum NodeOp
     /// <summary>Request: The typefaces this look needs carried with the page, by family name.</summary>
     CardLookFaces = 533,
 
+    /// <summary>
+    /// Request, answered while AetherNet is locked: the screen lock was removed and the key went with it, so bring this
+    /// device's identity back from its 24 recovery words (the argument's "words"). Answers the AetherTag they restore;
+    /// the identity is put back once the device is unlocked.
+    /// </summary>
+    LockRestore = 534,
+
+    /// <summary>
+    /// Request, answered while AetherNet is locked: the screen lock was removed and the key went with it, so start again
+    /// as a new AetherNet on this device. The old AetherTag is gone from it.
+    /// </summary>
+    LockStartAgain = 535,
+
+    /// <summary>Request: the person's other devices, as this device knows them (IDENTITY_AND_DATA_SOVEREIGNTY.md §3).</summary>
+    DeviceList = 536,
+
+    /// <summary>
+    /// Request: show a pairing code on this device, for one the person already has to read. Answered with the code's link,
+    /// good for five minutes.
+    /// </summary>
+    DevicePairShow = 537,
+
+    /// <summary>
+    /// Request: pair with the device whose code this one read — after the person confirmed on AetherNetService's own
+    /// prompt that they are adding a device. Answered with the device once it has answered.
+    /// </summary>
+    DevicePair = 538,
+
+    /// <summary>Request: forget one of the person's devices on this device.</summary>
+    DeviceForget = 539,
+
     /// <summary>Push: a message arrived.</summary>
     EventInbound = 100,
 
@@ -1531,4 +1562,7 @@ public enum NodeOp
 
     /// <summary>Push: Raised when the set changes, so a view can redraw.</summary>
     EventWanted = 172,
+
+    /// <summary>Push: the person's devices changed — one paired, or forgotten.</summary>
+    EventDevices = 173,
 }

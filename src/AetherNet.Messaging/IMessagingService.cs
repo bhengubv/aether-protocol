@@ -82,6 +82,17 @@ public sealed class MessagingOptions
     public bool EnableDtnFallback { get; set; } = true;
 
     /// <summary>
+    /// How long a message kept for store-and-forward is not sealed or kept again when it is sent again — an app retrying
+    /// it before its receipt has come. After that a retry seals it afresh and its new copy replaces the old one. Default
+    /// thirty minutes.
+    /// </summary>
+    /// <remarks>
+    /// Every retry used to be sealed again (a ratchet step each) and kept as one more bundle: a chat retrying two
+    /// messages every half minute for a phone that was away made 240 bundles an hour, each held for three days.
+    /// </remarks>
+    public TimeSpan KeepBackFor { get; set; } = TimeSpan.FromMinutes(30);
+
+    /// <summary>
     /// If true, fall back to the registered <see cref="AetherNet.Extensibility.IAetherNetBackendClient"/>'s
     /// relay path when no mesh route exists. Default true; only effective if a backend client is wired.
     /// </summary>

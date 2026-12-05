@@ -28,7 +28,7 @@ public sealed class AndroidAppShareService : IAppShareService
     private const string Authority = "com.bhengubv.aethernetservice.share";
 
     /// <summary>The app a person hands to the phone next to them.</summary>
-    private const string SharedApp = "com.bhengubv.aethernet";
+    private const string SharedApp = AetherApp.Package;
 
     private readonly ILogger<AndroidAppShareService> _logger;
 

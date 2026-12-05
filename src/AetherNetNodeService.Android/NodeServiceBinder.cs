@@ -17,17 +17,24 @@ namespace AetherNetNodeService.Android;
 /// <see cref="AetherNodeErrorCode"/> + message — <c>NodeUnavailable</c> and <c>IdentityAbsent</c> stay
 /// distinct across the wire, so a locked node is never mistaken for an absent identity.
 /// </summary>
+/// <remarks>
+/// Every app binds the service with the same intent, so Android hands this one binder to all of them. The node's pushes go
+/// to every app process that subscribed, each its own (<see cref="PushSubscribers{T}"/>), until it unsubscribes or
+/// Android says its process has gone.
+/// </remarks>
 internal sealed class NodeServiceBinder : Binder
 {
+    /// <summary>Where what happens to the apps' subscriptions is written, in logcat.</summary>
+    private const string Tag = "AetherNetService/Pushes";
+
     private readonly IAetherNodeClient _host;
     private readonly IGrantStore _grants;
     private readonly PackageManager _packages;
     private readonly int _ownUid = Process.MyUid();
     private readonly object _gate = new();
-    private IDisposable? _subscription;
-#if NET10_0_OR_GREATER
-    private Action<NodeOp, byte[]>? _told;
-#endif
+
+    /// <summary>Where the node's pushes go: every app process that subscribed, each its own.</summary>
+    private readonly PushSubscribers<Subscriber> _subscribers = new();
 
     public NodeServiceBinder(IAetherNodeClient host, IGrantStore grants, PackageManager packages)
     {
@@ -39,6 +46,11 @@ internal sealed class NodeServiceBinder : Binder
     protected override bool OnTransact(int code, Parcel? data, Parcel? reply, int flags)
     {
         var op = (NodeOp)code;
+        var caller = new PushCaller(Binder.CallingUid, Binder.CallingPid);
+
+        // The app calling is awake: its pushes, paused while it was frozen, go again at once. Its own and nobody else's:
+        // another app calling says nothing about this one.
+        _subscribers.Of(caller)?.Forwarder.Woke();
 #if NET10_0_OR_GREATER
         // The requests of the classes that joined the node from the Aether app. Not under the node's gate: one can wait
         // on a person (a call being answered), and the node's own requests must not wait behind it.
@@ -79,7 +91,7 @@ internal sealed class NodeServiceBinder : Binder
             // The host is single-instance; serialise so two binder threads never drive it at once.
             lock (_gate)
             {
-                Dispatch(op, data, reply);
+                Dispatch(op, data, reply, caller);
             }
         }
         catch (AetherNodeException ex)
@@ -94,7 +106,7 @@ internal sealed class NodeServiceBinder : Binder
         return true;
     }
 
-    private void Dispatch(NodeOp op, Parcel? data, Parcel? reply)
+    private void Dispatch(NodeOp op, Parcel? data, Parcel? reply, PushCaller caller)
     {
         RequireGrant();   // throws AetherNodeException unless the calling app may bind
 
@@ -185,56 +197,108 @@ internal sealed class NodeServiceBinder : Binder
                 WriteOk(reply, NodeWire.EncodeLink(Block(_host.GetLinkAsync())));
                 break;
 
-            // Handed to whichever app asks: the service keeps no gate of its own, the phone's lock is the
-            // gate, and the asking app confirms the owner with the phone before it asks.
+            // Whichever app asks, the node hands the words out only right after the person confirmed it is
+            // them on AetherNetService's own prompt (AetherNodeService's owner confirmation); otherwise it
+            // answers NodeLocked, "confirm it's you first".
             case NodeOp.GetRecoveryPhrase:
                 WriteOk(reply, NodeWire.EncodePhrase(Block(_host.GetRecoveryPhraseAsync())));
                 break;
 
             case NodeOp.Subscribe:
-            {
-                var sink = data?.ReadStrongBinder();
-                StopTelling();
-                _subscription?.Dispose();
-                _subscription = null;
-                if (sink is not null)
+                Subscribe(caller, data?.ReadStrongBinder());
+                WriteOk(reply, []);
+                break;
+
+            case NodeOp.Unsubscribe:
+                if (_subscribers.Remove(caller) is { } gone)
                 {
-                    var forwarder = new EventForwarder(sink);
-                    _subscription = _host.Subscribe(forwarder);
-                    Tell(forwarder);
+                    gone.Stop();
+                    Say($"{gone.App} stopped listening");
                 }
 
                 WriteOk(reply, []);
                 break;
-            }
-
-            case NodeOp.Unsubscribe:
-                StopTelling();
-                _subscription?.Dispose();
-                _subscription = null;
-                WriteOk(reply, []);
-                break;
         }
     }
 
-    /// <summary>What the classes that joined from the app say changed, to the same app the node's pushes go to.</summary>
-    private void Tell(EventForwarder forwarder)
+    /// <summary>
+    /// <paramref name="caller"/>'s pushes go to <paramref name="sink"/> from now on, in place of any it had before, until
+    /// it unsubscribes or Android says its process has gone. Every other app's stay as they are.
+    /// </summary>
+    private void Subscribe(PushCaller caller, IBinder? sink)
     {
-#if NET10_0_OR_GREATER
-        _told = forwarder.Push;
-        NodeAnswers.Told += _told;
-#endif
-    }
-
-    private void StopTelling()
-    {
-#if NET10_0_OR_GREATER
-        if (_told is not null)
+        // Its last subscription stops first, so nothing reaches it twice.
+        var replaced = _subscribers.Remove(caller);
+        replaced?.Stop();
+        if (sink is null)
         {
-            NodeAnswers.Told -= _told;
-            _told = null;
+            if (replaced is not null) Say($"{replaced.App} stopped listening");
+            return;
         }
-#endif
+
+        var subscriber = new Subscriber(this, caller, App(caller), sink);
+        try
+        {
+            sink.LinkToDeath(subscriber, 0);
+        }
+        catch (RemoteException)
+        {
+            Say($"{subscriber.App} had gone before it could listen");
+            return;
+        }
+
+        try
+        {
+            subscriber.Start(_host);
+        }
+        catch
+        {
+            subscriber.Stop();
+            throw;
+        }
+
+        _subscribers.Add(caller, subscriber);
+
+        // Gone between the watch and now: its death notice found nothing to drop, so it is dropped here.
+        if (!sink.IsBinderAlive && _subscribers.Remove(caller, subscriber))
+        {
+            subscriber.Stop();
+            Say($"{subscriber.App} had gone before it could listen");
+            return;
+        }
+
+        Say(replaced is null ? $"{subscriber.App} is listening" : $"{subscriber.App} is listening again, on a new callback");
+    }
+
+    /// <summary>Android's notice that the process behind a subscription has gone: its pushes stop, and nobody else's.</summary>
+    private void Gone(Subscriber subscriber)
+    {
+        if (!_subscribers.Remove(subscriber.Caller, subscriber)) return;
+        subscriber.Stop();
+        Say($"{subscriber.App} has gone, so nothing more is pushed to it");
+    }
+
+    /// <summary>Writes what happened to a subscription, and how many apps are listening after it.</summary>
+    private void Say(string what)
+    {
+        var listening = _subscribers.Count;
+        global::Android.Util.Log.Info(Tag, $"{what}; {listening} {(listening == 1 ? "app is" : "apps are")} listening");
+    }
+
+    /// <summary>The calling app's package and its process, as the log names them.</summary>
+    private string App(PushCaller caller)
+    {
+        string? package = null;
+        try
+        {
+            package = _packages.GetPackagesForUid(caller.Uid)?.FirstOrDefault();
+        }
+        catch (Exception)
+        {
+            // Named by its user id instead.
+        }
+
+        return $"{package ?? $"uid {caller.Uid}"} (pid {caller.Pid})";
     }
 
     /// <summary>The calling app's package, checked against its grant. Throws when it may not bind.</summary>
@@ -289,12 +353,71 @@ internal sealed class NodeServiceBinder : Binder
         reply?.WriteString(message);
     }
 
-    /// <summary>Forwards node events to the consumer's callback binder as one-way transactions.</summary>
-    private sealed class EventForwarder : IAetherNodeEvents
+    /// <summary>
+    /// One app process's subscription: the callback its pushes go to, the node's events hooked to it, and the watch on its
+    /// process, through which Android says when it has gone.
+    /// </summary>
+    private sealed class Subscriber(NodeServiceBinder owner, PushCaller caller, string app, IBinder sink)
+        : global::Java.Lang.Object, IBinderDeathRecipient
     {
-        private readonly IBinder _sink;
+        private IDisposable? _subscription;
+#if NET10_0_OR_GREATER
+        private Action<NodeOp, byte[]>? _told;
+#endif
 
-        public EventForwarder(IBinder sink) => _sink = sink;
+        /// <summary>The process that subscribed.</summary>
+        public PushCaller Caller { get; } = caller;
+
+        /// <summary>Its package and process, as the log names them.</summary>
+        public string App { get; } = app;
+
+        /// <summary>Its callback.</summary>
+        public IBinder Sink { get; } = sink;
+
+        /// <summary>What carries the pushes to its callback.</summary>
+        public EventForwarder Forwarder { get; } = new(sink, app);
+
+        /// <summary>The node's events, and what the classes that joined from the Aether app say changed, go to it from now.</summary>
+        public void Start(IAetherNodeClient host)
+        {
+            _subscription = host.Subscribe(Forwarder);
+#if NET10_0_OR_GREATER
+            _told = Forwarder.Push;
+            NodeAnswers.Told += _told;
+#endif
+        }
+
+        /// <summary>Nothing more goes to it, and Android's notice of its death is no longer wanted.</summary>
+        public void Stop()
+        {
+#if NET10_0_OR_GREATER
+            if (Interlocked.Exchange(ref _told, null) is { } told) NodeAnswers.Told -= told;
+#endif
+            Interlocked.Exchange(ref _subscription, null)?.Dispose();
+            try
+            {
+                Sink.UnlinkToDeath(this, 0);
+            }
+            catch (Exception)
+            {
+                // Never watched, or the notice has come already.
+            }
+        }
+
+        /// <summary>Android's notice that the process behind the callback has gone.</summary>
+        public void BinderDied() => owner.Gone(this);
+    }
+
+    /// <summary>Forwards node events to one app's callback binder as one-way transactions.</summary>
+    private sealed class EventForwarder(IBinder sink, string app) : IAetherNodeEvents
+    {
+        private readonly PushBackoff _backoff = new();
+
+        // 1 while pushes to the app fail: said once when they start failing, and once when they get through again.
+        private int _failing;
+
+        /// <summary>The app called in: it is awake, so pushes to it go again at once.</summary>
+        public void Woke() => _backoff.Woke();
 
         public void OnInbound(InboundMessage message) => Push(NodeOp.EventInbound, NodeWire.EncodeInbound(message));
 
@@ -308,22 +431,51 @@ internal sealed class NodeServiceBinder : Binder
 
         public void OnHelpChanged(HelpReport report) => Push(NodeOp.EventHelp, NodeWire.EncodeHelpReport(report));
 
+        /// <remarks>
+        /// Each Parcel and each failure is a Java object this process holds a reference to, and a process may hold
+        /// 51,200 before Android aborts it. Both are let go of here, at once, rather than whenever the collector gets
+        /// round to them; and an app that fails is left alone, longer each time, until it calls in (<see cref="PushBackoff"/>).
+        /// </remarks>
         public void Push(NodeOp op, byte[] payload)
         {
-            var data = Parcel.Obtain();
+            var now = global::System.Environment.TickCount64;
+            if (!_backoff.MayTry(now)) return;
+
+            using var data = Parcel.Obtain();
             try
             {
                 data.WriteByteArray(payload);
-                _sink.Transact((int)op, data, null, TransactionFlags.Oneway);
+                if (sink.Transact((int)op, data, null, TransactionFlags.Oneway)) Delivered();
+                else Failed(now, "its callback did not take it");
             }
-            catch
+            catch (global::Java.Lang.Throwable failed)
             {
-                // The consumer went away; its next call will re-subscribe, or the host drops it.
+                // Frozen in the background, or gone: its next call wakes it, or Android's notice that it has gone ends it.
+                Failed(now, failed.GetType().Name);
+                failed.Dispose();
+            }
+            catch (Exception failed)
+            {
+                Failed(now, failed.GetType().Name);
             }
             finally
             {
                 data.Recycle();
             }
+        }
+
+        private void Delivered()
+        {
+            _backoff.Delivered();
+            if (Interlocked.Exchange(ref _failing, 0) == 1)
+                global::Android.Util.Log.Info(Tag, $"pushes to {app} get through again");
+        }
+
+        private void Failed(long now, string why)
+        {
+            _backoff.Failed(now);
+            if (Interlocked.Exchange(ref _failing, 1) == 0)
+                global::Android.Util.Log.Warn(Tag, $"a push to {app} failed ({why}): it is left alone, longer each time, until it calls in");
         }
     }
 }

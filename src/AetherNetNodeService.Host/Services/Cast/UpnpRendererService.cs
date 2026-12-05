@@ -30,7 +30,7 @@ public sealed class UpnpRendererService : IDisposable
     private string _location = "";
     private string? _lanIp;
 
-    private HttpListener? _http;
+    private PlainHttpServer? _http;
     private Socket? _ssdp;
     private CancellationTokenSource? _stop;
     private Timer? _notifyTimer;
@@ -91,65 +91,45 @@ public sealed class UpnpRendererService : IDisposable
 
     // ── HTTP: descriptions + control ─────────────────────────────────────────────
 
+    // A socket of the service's own, not HttpListener: on Windows that is HTTP.sys, which refuses a network address to a
+    // program installed without administrator rights (this PC, 2026-12-02: "Access is denied" on 8098). See PlainHttpServer.
     private bool StartHttp()
     {
-        var listener = new HttpListener();
-        listener.Prefixes.Add($"http://+:{HttpPort}/");
-        try { listener.Start(); }
-        catch (Exception ex) { _log.LogWarning(ex, "Renderer HTTP could not start on :{Port}", HttpPort); return false; }
-        _http = listener;
-        _ = HttpLoopAsync(listener, _stop!.Token);
+        var server = new PlainHttpServer(Serve);
+        try { server.Start(HttpPort); }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Renderer HTTP could not start on :{Port}", HttpPort);
+            server.Dispose();
+            return false;
+        }
+
+        _http = server;
         return true;
     }
 
-    private async Task HttpLoopAsync(HttpListener listener, CancellationToken token)
+    /// <summary>One request from a caster: the descriptions it reads, and the commands it sends.</summary>
+    internal PlainHttpServer.Response Serve(PlainHttpServer.Request request)
     {
-        while (!token.IsCancellationRequested)
+        if (request.Method == "GET")
         {
-            HttpListenerContext ctx;
-            try { ctx = await listener.GetContextAsync().ConfigureAwait(false); }
-            catch (Exception) { break; }
-            _ = Task.Run(() => ServeAsync(ctx), token);
-        }
-    }
-
-    private async Task ServeAsync(HttpListenerContext ctx)
-    {
-        try
-        {
-            var path = ctx.Request.Url?.AbsolutePath ?? "";
-            if (ctx.Request.HttpMethod == "GET")
+            var xml = request.Path switch
             {
-                var xml = path switch
-                {
-                    "/desc.xml" => UpnpRenderer.DeviceDescription(_friendlyName, _udn),
-                    "/avt/scpd.xml" => UpnpRenderer.AvTransportScpd(),
-                    "/cm/scpd.xml" => UpnpRenderer.ConnectionManagerScpd(),
-                    _ => null,
-                };
-                if (xml is null) { ctx.Response.StatusCode = 404; ctx.Response.Close(); return; }
-                await WriteXmlAsync(ctx, xml).ConfigureAwait(false);
-                return;
-            }
-
-            if (ctx.Request.HttpMethod == "POST" && (path == "/avt/control" || path == "/cm/control"))
-            {
-                string body;
-                using (var r = new StreamReader(ctx.Request.InputStream, Encoding.UTF8)) body = await r.ReadToEndAsync().ConfigureAwait(false);
-                var action = UpnpRenderer.ActionOf(ctx.Request.Headers["SOAPACTION"]);
-                var reply = Handle(action, body);
-                await WriteXmlAsync(ctx, reply).ConfigureAwait(false);
-                return;
-            }
-
-            ctx.Response.StatusCode = 404;
-            ctx.Response.Close();
+                "/desc.xml" => UpnpRenderer.DeviceDescription(_friendlyName, _udn),
+                "/avt/scpd.xml" => UpnpRenderer.AvTransportScpd(),
+                "/cm/scpd.xml" => UpnpRenderer.ConnectionManagerScpd(),
+                _ => null,
+            };
+            return xml is null ? PlainHttpServer.Response.NotFound : Xml(xml);
         }
-        catch (Exception ex)
+
+        if (request.Method == "POST" && (request.Path is "/avt/control" or "/cm/control"))
         {
-            _log.LogDebug(ex, "Renderer request failed");
-            try { ctx.Response.Abort(); } catch { }
+            request.Headers.TryGetValue("SOAPACTION", out var soapAction);
+            return Xml(Handle(UpnpRenderer.ActionOf(soapAction), Encoding.UTF8.GetString(request.Body)));
         }
+
+        return PlainHttpServer.Response.NotFound;
     }
 
     private string Handle(string? action, string body)
@@ -299,14 +279,8 @@ public sealed class UpnpRendererService : IDisposable
         return ((int)t.TotalHours).ToString("00") + ":" + t.Minutes.ToString("00") + ":" + t.Seconds.ToString("00");
     }
 
-    private static async Task WriteXmlAsync(HttpListenerContext ctx, string xml)
-    {
-        var bytes = Encoding.UTF8.GetBytes(xml);
-        ctx.Response.ContentType = "text/xml; charset=\"utf-8\"";
-        ctx.Response.ContentLength64 = bytes.Length;
-        await ctx.Response.OutputStream.WriteAsync(bytes).ConfigureAwait(false);
-        ctx.Response.Close();
-    }
+    private static PlainHttpServer.Response Xml(string xml) =>
+        new(200, "text/xml; charset=\"utf-8\"", Encoding.UTF8.GetBytes(xml));
 
     private static string? LocalAddress()
     {
@@ -329,7 +303,7 @@ public sealed class UpnpRendererService : IDisposable
         try { if (_ssdp is not null && _running) SendByebye(); } catch { }
         _notifyTimer?.Dispose(); _notifyTimer = null;
         _stop?.Cancel();
-        try { _http?.Stop(); _http?.Close(); } catch { } _http = null;
+        try { _http?.Dispose(); } catch { } _http = null;
         try { _ssdp?.Close(); } catch { } _ssdp = null;
         _hold?.Dispose(); _hold = null;
         _stop?.Dispose(); _stop = null;

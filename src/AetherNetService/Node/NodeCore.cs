@@ -32,10 +32,15 @@ internal static class NodeCore
         services.AddSingleton<IIdentityService>(sp => new NodeIdentityService(sp.GetRequiredService<INodeIdentity>()));
 
         // The node's own persistence for the mesh directory seams. CircleDirectory and ProxyDirectory take
-        // these as a seam; the node keeps them in small JSON files.
-        services.AddSingleton<NodeMeshStore>(new NodeMeshStore(dir));
+        // these as a seam; the node keeps them in small JSON files — sealed with the data key the device's own lock
+        // opens (NodeLock), because the routing keys would let anybody follow each contact. Made once the lock is open.
+        services.AddSingleton(sp => new NodeMeshStore(dir, sp.GetService<NodeLock>()?.Files));
         services.AddSingleton<IPeerRoutingKeyStore>(sp => sp.GetRequiredService<NodeMeshStore>());
         services.AddSingleton<IProxyDirectoryStore>(sp => sp.GetRequiredService<NodeMeshStore>());
+
+        // The person's other devices and the links between them (IDENTITY_AND_DATA_SOVEREIGNTY.md §3): on this device
+        // only, sealed beside the identity by the same data key.
+        services.AddSingleton(sp => new AetherNetNodeService.Host.Devices.OwnDevices(dir, sp.GetService<NodeLock>()?.Files));
 
         // The recognition + relay directories the mesh consults, parameterised by the seams above.
         services.AddSingleton<CircleDirectory>();
@@ -43,7 +48,8 @@ internal static class NodeCore
 
         // Signal ratchet over durable, node-private session storage — so two nodes do not diverge into
         // separate sessions for one pair across a restart.
-        services.AddSingleton<ISignalSessionBlobStore>(new FileSignalSessionStore(dir));
+        // Sealed too: a session opens every message to and from its contact.
+        services.AddSingleton<ISignalSessionBlobStore>(sp => new FileSignalSessionStore(dir, sp.GetService<NodeLock>()?.Files));
         services.AddSingleton<ISignalProtocolService>(sp =>
             new SignalProtocolService(
                 sp.GetRequiredService<ILogger<SignalProtocolService>>(),
@@ -118,7 +124,7 @@ internal static class NodeCore
         // Quiet help: the person's own help or walk, the guardians they chose, and what this device knows of
         // somebody who chose its owner as a guardian. It travels the mesh here; a head that can also put it on the
         // air registers an IHelpRadio, and without one the mesh carries it alone.
-        services.AddSingleton(sp => new HelpStore(dir, sp.GetService<ILogger<HelpStore>>()));
+        services.AddSingleton(sp => new HelpStore(dir, sp.GetService<ILogger<HelpStore>>(), sp.GetService<NodeLock>()?.Files));
         services.AddSingleton(sp => new QuietHelp(
             sp.GetRequiredService<HelpStore>(),
             sp.GetRequiredService<INodeMessaging>(),
@@ -134,8 +140,16 @@ internal static class NodeCore
                 sp.GetRequiredService<IRadioMesh>(),
                 sp.GetService<ILogger<RadioMeeting>>(),
                 sp.GetRequiredService<INodeNearby>(),
-                internetRadio));
+                internetRadio,
+                sp.GetRequiredService<AetherNetNodeService.Host.Devices.OwnDevices>()));
         services.AddSingleton<INodeMeeting>(sp => sp.GetRequiredService<RadioMeeting>());
+
+        // A pairing's meeting: device to device over Wi-Fi Direct, where this system has it and the person has it on,
+        // and the network both may be on. Wi-Fi Direct's holder is registered by the system that has the radio.
+        services.AddSingleton<IOneOffMeetings>(sp => new OneOffMeetings(
+            sp.GetRequiredService<IRadioMesh>(),
+            sp.GetService<FastRadioService>(),
+            sp.GetService<IRadioSwitches>()));
     }
 
     /// <summary>
@@ -163,7 +177,10 @@ internal static class NodeCore
             provider.GetRequiredService<INodeRadios>(),
             provider.GetRequiredService<INodeHelpSource>(),
             // Aether Aware, when this system has it. A host without it reports nothing heard rather than failing.
-            provider.GetService<AetherNetNodeService.Host.INodeAwareSource>());
+            provider.GetService<AetherNetNodeService.Host.INodeAwareSource>(),
+            // The 24 words only right after the person confirmed it is them on the service's own prompt, where the
+            // service has one (a phone). Elsewhere the app's own check stands in front of them.
+            provider.GetService<OwnerConfirmations>() is { } confirmations ? confirmations.Take : null);
 
         // The one inbound pump for the messaging plane: raw radio bytes → the library dispatcher → the
         // reliable core (which decrypts and raises MessageReceived) → the node's inbox seam. Pre-key requests

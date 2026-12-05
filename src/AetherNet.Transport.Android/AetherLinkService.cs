@@ -39,6 +39,37 @@ public sealed class AetherLinkService : Service
     private const string ChannelId = "aether.link";
     private const int NotificationId = 4711;
 
+    /// <summary>
+    /// What the notice says, where the host knows better than "connected"; null for the plain words. AetherNetService sets
+    /// it: this notice is what keeps its process alive, so it is up while AetherNet is locked too, and it said "Aether is
+    /// connected" there, with nothing connected (AngelDust and PixieDust, 5 December).
+    /// </summary>
+    public static Func<(string Title, string Text)>? Words { get; set; }
+
+    // The running service, so that new words reach a notice already up.
+    private static AetherLinkService? _running;
+
+    /// <summary>Say the words again on the notice already up — after they changed.</summary>
+    public static void Refresh()
+    {
+        var running = _running;
+        if (running is null) return;
+        try
+        {
+            (running.GetSystemService(NotificationService) as NotificationManager)?.Notify(NotificationId, running.BuildNotification());
+        }
+        catch (Exception ex)
+        {
+            global::Android.Util.Log.Warn("AetherNetService", $"the link notice could not be updated: {ex.Message}");
+        }
+    }
+
+    public override void OnDestroy()
+    {
+        if (ReferenceEquals(_running, this)) _running = null;
+        base.OnDestroy();
+    }
+
     /// <summary>Start holding the link. Safe to call when it is already running.</summary>
     public static void Start()
     {
@@ -59,6 +90,7 @@ public sealed class AetherLinkService : Service
 
     public override StartCommandResult OnStartCommand(Intent? intent, StartCommandFlags flags, int startId)
     {
+        _running = this;
         var notification = BuildNotification();
         try
         {
@@ -134,9 +166,10 @@ public sealed class AetherLinkService : Service
             (GetSystemService(NotificationService) as NotificationManager)?.CreateNotificationChannel(channel);
         }
 
+        var (title, text) = Words?.Invoke() ?? ("Aether is connected", "Holding a link to a phone near you.");
         var builder = new NotificationCompat.Builder(this, ChannelId)
-            .SetContentTitle("Aether is connected")
-            .SetContentText("Holding a link to a phone near you.")
+            .SetContentTitle(title)
+            .SetContentText(text)
             .SetSmallIcon(global::Android.Resource.Drawable.StatSysDataBluetooth)
             .SetPriority((int)NotificationPriority.Low)
             .SetOngoing(true);

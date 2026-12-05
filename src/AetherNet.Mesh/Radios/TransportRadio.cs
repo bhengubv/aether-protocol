@@ -175,10 +175,23 @@ public sealed class TransportRadio : IRadio, IDisposable
     /// is one pipe and no way to reorder what is already in it. Saying so plainly beats pretending to
     /// prioritise and quietly not doing it.
     /// </remarks>
-    public async Task<bool> SendAsync(byte[] data, SendLane lane)
-    {
-        if (_peer is not { } peer) return false;
+    public Task<bool> SendAsync(byte[] data, SendLane lane)
+        => _peer is { } peer ? SendToPeerAsync(peer, data) : Task.FromResult(false);
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// Any peer the transport holds a connection to, not only the last one heard from: a phone on the same network as two
+    /// of its contacts reaches each of them, rather than sending both their messages to whichever linked last.
+    /// </remarks>
+    public Task<bool> SendToAsync(string peerAddress, byte[] data, SendLane lane)
+    {
+        if (string.IsNullOrEmpty(peerAddress)) return Task.FromResult(false);
+        var held = string.Equals(peerAddress, _peer, StringComparison.Ordinal) || _transport.IsConnected(peerAddress);
+        return held ? SendToPeerAsync(peerAddress, data) : Task.FromResult(false);
+    }
+
+    private async Task<bool> SendToPeerAsync(string peer, byte[] data)
+    {
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         try
         {

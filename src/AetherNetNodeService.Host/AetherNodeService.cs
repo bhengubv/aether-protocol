@@ -48,11 +48,21 @@ public sealed class AetherNodeService : IAetherNodeClient
     /// <param name="help">
     /// Quiet help. Null on a host that does not carry it, which then reports none and refuses to start one.
     /// </param>
+    private readonly Func<string, bool>? _ownerConfirmed;
+
+    /// <param name="ownerConfirmed">
+    /// Whether the person confirmed it is them, on the service's own prompt, a moment ago, for the one thing named — and
+    /// if so, that confirmation used up. Asked before the 24 recovery words are handed out, so no app gets them without
+    /// the person confirming, whatever the app itself asked. Null where the service has no prompt of its own (then the
+    /// app's own check is what stands in front of them).
+    /// </param>
     public AetherNodeService(INodeIdentity identity, INodeMessaging messaging, INodeLinkSource link, INodeMeeting? meeting = null,
         INodeIdentityRecovery? recovery = null, INodeNearby? nearby = null, INodeRadios? radios = null,
         INodeHelpSource? help = null,
-        INodeAwareSource? aware = null)
+        INodeAwareSource? aware = null,
+        Func<string, bool>? ownerConfirmed = null)
     {
+        _ownerConfirmed = ownerConfirmed;
         _identity = identity ?? throw new ArgumentNullException(nameof(identity));
         _messaging = messaging ?? throw new ArgumentNullException(nameof(messaging));
         _link = link ?? throw new ArgumentNullException(nameof(link));
@@ -111,8 +121,25 @@ public sealed class AetherNodeService : IAetherNodeClient
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Anything an app hands over, except a device link's or a device revocation's body (<see
+    /// cref="Devices.DevicePairing.IsLinkBody"/>, <see cref="Devices.DevicePairing.IsRevocationBody"/>): those are this
+    /// device's word that another device is, or is no longer, the person's own, which AetherNetService gives only when the
+    /// person pairs or forgets one. Signed here, they would let any app with a grant vouch a device of its choosing in as
+    /// the person's, or cut one of theirs off.
+    /// </remarks>
     public async Task<byte[]> SignAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
     {
+        if (Devices.DevicePairing.IsLinkBody(data.Span) || Devices.DevicePairing.IsRevocationBody(data.Span))
+            throw new AetherNodeException(AetherNodeErrorCode.GrantDenied,
+                "AetherNetService signs for the person's devices itself, and only when the person pairs or forgets one.");
+
+        // "This Signal identity is mine": signed for an app, it would let the app stand in for this device in every
+        // secure session a peer opens with it. Only the node publishes its own bundle (AetherNet.PreKeys.PreKeyOwnership).
+        if (AetherNet.PreKeys.PreKeyOwnership.IsOwnershipBody(data.Span))
+            throw new AetherNodeException(AetherNodeErrorCode.GrantDenied,
+                "AetherNetService vouches for its own secure-session keys itself; it signs that for no app.");
+
         try
         {
             return await _identity.SignAsync(data.ToArray(), cancellationToken).ConfigureAwait(false);
@@ -222,6 +249,11 @@ public sealed class AetherNodeService : IAetherNodeClient
     {
         if (_recovery is null)
             throw new AetherNodeException(AetherNodeErrorCode.Internal, "this service does not hand out the recovery phrase");
+
+        // The words are the identity: whoever has them can be this device anywhere. Only right after the person
+        // confirmed it is them, on the service's own prompt.
+        if (_ownerConfirmed is { } confirmed && !confirmed(NodeLockWords.ShowRecoveryWords))
+            throw new AetherNodeException(AetherNodeErrorCode.NodeLocked, NodeLockWords.ConfirmFirst);
 
         try
         {

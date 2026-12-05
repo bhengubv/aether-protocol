@@ -2,11 +2,13 @@
 
 using System.Linq;
 using System.Text.Json;
+using AetherNet.Identity;
 using AetherNet.Models;
 using AetherNet.PreKeys;
 using AetherNet.Protocol;
 using AetherNet.Routing;
 using AetherNet.Security.Models;
+using AetherNet.Security.Services;
 using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
@@ -163,25 +165,51 @@ public sealed class PreKeyExchangeTests
         PreKeyBundleReceivedEventArgs? got = null;
         svc.BundleReceived += (_, e) => got = e;
 
+        // Bob's bundle on Bob's word: signed by the key his AetherTag is worked out from (PreKeyOwnership). An unsigned
+        // sample bundle under a made-up name is refused since 2026-12-04 (the next test).
+        var (bobPrivate, bobPublic) = Ed25519SigningService.GenerateKeyPair();
+        var bob = AetherNetTag.FromPublicKey(bobPublic).Value;
+        var bundle = PreKeyOwnership.Attest(SampleBundle(bob), bobPublic, body => Ed25519SigningService.Sign(bobPrivate, body));
+
         var reqId = Guid.NewGuid();
+        var respPkt = new MeshPacket
+        {
+            Type = PacketType.PreKeyResponse,
+            SourceUhid = bob,
+            DestinationUhid = "aether:alice:01",
+            Payload = JsonSerializer.SerializeToUtf8Bytes(PreKeyResponsePayload.FromBundle(reqId, bundle), JsonOpts),
+        };
+
+        Assert.True(await svc.HandleAsync(respPkt));
+        Assert.NotNull(got);
+        Assert.Equal(reqId, got!.RequestId);
+        Assert.Equal(bob, got.FromUhid);
+        Assert.Equal(bob, got.Bundle.Uhid);
+
+        var cached = svc.GetReceivedBundle(bob);
+        Assert.NotNull(cached);
+        Assert.Equal(4242, cached!.PreKeyId);
+    }
+
+    [Fact]
+    public async Task HandleResponse_RefusesABundleItsTagsKeyDidNotSign()
+    {
+        var svc = Build(new FakeMeshSender { LocalUhid = "aether:alice:01" });
+        var raised = false;
+        svc.BundleReceived += (_, _) => raised = true;
+
         var respPkt = new MeshPacket
         {
             Type = PacketType.PreKeyResponse,
             SourceUhid = "aether:bob:02",
             DestinationUhid = "aether:alice:01",
             Payload = JsonSerializer.SerializeToUtf8Bytes(
-                PreKeyResponsePayload.FromBundle(reqId, SampleBundle("aether:bob:02")), JsonOpts),
+                PreKeyResponsePayload.FromBundle(Guid.NewGuid(), SampleBundle("aether:bob:02")), JsonOpts),
         };
 
-        Assert.True(await svc.HandleAsync(respPkt));
-        Assert.NotNull(got);
-        Assert.Equal(reqId, got!.RequestId);
-        Assert.Equal("aether:bob:02", got.FromUhid);
-        Assert.Equal("aether:bob:02", got.Bundle.Uhid);
-
-        var cached = svc.GetReceivedBundle("aether:bob:02");
-        Assert.NotNull(cached);
-        Assert.Equal(4242, cached!.PreKeyId);
+        Assert.False(await svc.HandleAsync(respPkt));
+        Assert.False(raised);
+        Assert.Null(svc.GetReceivedBundle("aether:bob:02"));
     }
 
     [Fact]

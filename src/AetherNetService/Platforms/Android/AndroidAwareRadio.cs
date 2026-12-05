@@ -14,6 +14,7 @@ using Java.Util;
 using Microsoft.Extensions.Logging;
 using AndroidApp = Android.App.Application;
 using AndroidScanResult = Android.Bluetooth.LE.ScanResult;
+using JavaPeers = AetherNet.Transport.Android.JavaPeers;
 using WifiScanResult = Android.Net.Wifi.ScanResult;
 // Aware and the node contract each name these, and MAUI brings its own Location: say which is meant.
 using HelpAdvertForm = AetherNetNodeService.HelpAdvertForm;
@@ -607,11 +608,23 @@ internal sealed class AndroidAwareRadio : IHelpRadio, AetherNetNodeService.Host.
         _fix = null;
     }
 
+    /// <summary>When the battery was last read. It moves a percent in minutes, so once a minute is plenty.</summary>
+    private long _batteryReadAt;
+
     private void ReadBattery()
     {
+        var now = System.Environment.TickCount64;
+        if (_batteryReadAt != 0 && now - _batteryReadAt < 60_000)
+        {
+            return;
+        }
+
+        _batteryReadAt = now;
         try
         {
-            using var status = AndroidApp.Context.RegisterReceiver(null, new IntentFilter(Intent.ActionBatteryChanged));
+            // Two Java objects a read, each let go here (JavaPeers says why). This ran every two seconds.
+            using var wanted = new IntentFilter(Intent.ActionBatteryChanged);
+            using var status = AndroidApp.Context.RegisterReceiver(null, wanted);
             var level = status?.GetIntExtra(BatteryManager.ExtraLevel, -1) ?? -1;
             var scale = status?.GetIntExtra(BatteryManager.ExtraScale, -1) ?? -1;
             if (level >= 0 && scale > 0)
@@ -907,29 +920,42 @@ internal sealed class AndroidAwareRadio : IHelpRadio, AetherNetNodeService.Host.
 
         try
         {
+            // The list, every access point in it and everything read off one are Java objects made for this one
+            // read: each is let go here, as it is finished with (JavaPeers says why).
             var results = wifi.ScanResults;
-            if (results is { Count: > 0 })
+            try
             {
-                _heardWifi = true;
-                var batch = new List<Observation>(results.Count);
-                foreach (var result in results)
+                if (results is { Count: > 0 })
                 {
-                    batch.Add(FromWifi(result, now, Here));
-                }
+                    _heardWifi = true;
+                    var batch = new List<Observation>(results.Count);
+                    foreach (var result in results)
+                    {
+                        using (result)
+                        {
+                            batch.Add(FromWifi(result, now, Here));
+                        }
+                    }
 
-                _devices.IngestBatch(batch, _fleets);
+                    _devices.IngestBatch(batch, _fleets);
+                }
+                else if (!_heardWifi)
+                {
+                    // An empty list, not a refusal: a phone that will not hand over the access points says so by
+                    // giving none, and the log reads as a quiet room. It is not. The list of access points around you
+                    // is a map of where you are, so a phone gives it only to an app that may use your location — and
+                    // a service with no screen is always in the background, where "while using the app" counts for
+                    // nothing.
+                    SayOnce(
+                        "Aether Aware hears no access points, though Wi-Fi is on. A phone hands over the ones around you "
+                        + "only when it may use your location, and this service has no screen, so it is always in the "
+                        + "background — where allowing location \"while using the app\" counts for nothing. On the "
+                        + "service's own page, choose Allow all the time. Bluetooth is unaffected either way.");
+                }
             }
-            else if (!_heardWifi)
+            finally
             {
-                // An empty list, not a refusal: a phone that will not hand over the access points says so by giving
-                // none, and the log reads as a quiet room. It is not. The list of access points around you is a map
-                // of where you are, so a phone gives it only to an app that may use your location — and a service
-                // with no screen is always in the background, where "while using the app" counts for nothing.
-                SayOnce(
-                    "Aether Aware hears no access points, though Wi-Fi is on. A phone hands over the ones around you "
-                    + "only when it may use your location, and this service has no screen, so it is always in the "
-                    + "background — where allowing location \"while using the app\" counts for nothing. On the "
-                    + "service's own page, choose Allow all the time. Bluetooth is unaffected either way.");
+                JavaPeers.Release(results);
             }
 
             // Deprecated since Android 9 and throttled since 10, but it is still the only way an app asks; without
@@ -953,9 +979,14 @@ internal sealed class AndroidAwareRadio : IHelpRadio, AetherNetNodeService.Host.
 
     // ── turning what a radio gave us into what Aware reads ──────────────────
 
+    /// <remarks>
+    /// Runs for every advert in the air, dozens a second, and every Java object it reads is new for that advert: the
+    /// record, its list of service ids and each id in it, and the device. Each is let go here, as it is finished with
+    /// (JavaPeers says why).
+    /// </remarks>
     private Observation FromBle(AndroidScanResult result, long at)
     {
-        var record = result.ScanRecord;
+        using var record = result.ScanRecord;
         var raw = record?.GetBytes();
         var parsed = BleAdParser.Parse(raw);
         var name = parsed.LocalName;
@@ -965,16 +996,24 @@ internal sealed class AndroidAwareRadio : IHelpRadio, AetherNetNodeService.Host.
         }
 
         var uuids = new List<string>(parsed.Uuids);
-        if (record?.ServiceUuids is { } advertised)
+        var advertised = record?.ServiceUuids;
+        try
         {
-            foreach (var uuid in advertised)
+            foreach (var uuid in advertised ?? [])
             {
-                var text = uuid?.ToString()?.ToUpperInvariant();
-                if (!string.IsNullOrEmpty(text) && !uuids.Contains(text))
+                using (uuid)
                 {
-                    uuids.Add(text);
+                    var text = uuid?.ToString()?.ToUpperInvariant();
+                    if (!string.IsNullOrEmpty(text) && !uuids.Contains(text))
+                    {
+                        uuids.Add(text);
+                    }
                 }
             }
+        }
+        finally
+        {
+            JavaPeers.Release(advertised);
         }
 
         int? txPower = parsed.TxPower;
@@ -1011,10 +1050,11 @@ internal sealed class AndroidAwareRadio : IHelpRadio, AetherNetNodeService.Host.
         };
 
         var first = parsed.Mfg.Count > 0 ? parsed.Mfg[0] : null;
+        using var device = result.Device;
         return new Observation
         {
             Kind = AetherNet.Aware.RadioKind.Ble,
-            Mac = result.Device?.Address ?? string.Empty,
+            Mac = device?.Address ?? string.Empty,
             Name = name ?? string.Empty,
             Rssi = result.Rssi,
             FrequencyMhz = 2402,
@@ -1075,9 +1115,12 @@ internal sealed class AndroidAwareRadio : IHelpRadio, AetherNetNodeService.Host.
             return new WifiIeParser.Parsed { Security = Blank(result.Capabilities) };
         }
 
+        // Four Java objects for every element of every access point — the list, the element, its bytes and the copy they
+        // are read through — all new for this read and each let go here (JavaPeers says why).
+        IList<WifiScanResult.InformationElement>? elements = null;
         try
         {
-            var elements = result.InformationElements;
+            elements = result.InformationElements;
             if (elements is null or { Count: 0 })
             {
                 return new WifiIeParser.Parsed { Security = Blank(result.Capabilities) };
@@ -1086,15 +1129,19 @@ internal sealed class AndroidAwareRadio : IHelpRadio, AetherNetNodeService.Host.
             var ies = new List<WifiIeParser.Ie>(elements.Count);
             foreach (var element in elements)
             {
-                var buffer = element?.Bytes;
-                if (buffer is null)
+                using (element)
                 {
-                    continue;
-                }
+                    using var buffer = element?.Bytes;
+                    if (buffer is null)
+                    {
+                        continue;
+                    }
 
-                var bytes = new byte[buffer.Remaining()];
-                buffer.Duplicate()!.Get(bytes);
-                ies.Add(new WifiIeParser.Ie(element!.Id, bytes));
+                    var bytes = new byte[buffer.Remaining()];
+                    using var copy = buffer.Duplicate()!;
+                    JavaPeers.Release(copy.Get(bytes));
+                    ies.Add(new WifiIeParser.Ie(element!.Id, bytes));
+                }
             }
 
             return WifiIeParser.ParseIes(ies, result.Capabilities);
@@ -1102,6 +1149,10 @@ internal sealed class AndroidAwareRadio : IHelpRadio, AetherNetNodeService.Host.
         catch (Exception)
         {
             return new WifiIeParser.Parsed { Security = Blank(result.Capabilities) };
+        }
+        finally
+        {
+            JavaPeers.Release(elements);
         }
     }
 
@@ -1167,13 +1218,25 @@ internal sealed class AndroidAwareRadio : IHelpRadio, AetherNetNodeService.Host.
                 // flood of them is still one line and not a flood.
                 owner.Trouble(ref owner._unreadable, ex, "an advert could not be read");
             }
+            finally
+            {
+                // A new Java object for every advert, read and finished with here (JavaPeers says why).
+                result.Dispose();
+            }
         }
 
         public override void OnBatchScanResults(IList<AndroidScanResult>? results)
         {
-            foreach (var result in results ?? [])
+            try
             {
-                OnScanResult(ScanCallbackType.AllMatches, result);
+                foreach (var result in results ?? [])
+                {
+                    OnScanResult(ScanCallbackType.AllMatches, result);
+                }
+            }
+            finally
+            {
+                JavaPeers.Release(results);
             }
         }
 
@@ -1216,6 +1279,11 @@ internal sealed class AndroidAwareRadio : IHelpRadio, AetherNetNodeService.Host.
                 // throws leaves this phone not knowing where it is, "moving with you" with nothing to measure
                 // against, and a trail that is empty rather than wrong — which reads as nothing being there.
                 owner.Trouble(ref owner._unusablePositions, ex, "a position could not be taken");
+            }
+            finally
+            {
+                // A new Java object every few seconds, read and finished with here (JavaPeers says why).
+                location.Dispose();
             }
         }
 

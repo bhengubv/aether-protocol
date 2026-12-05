@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using AetherNetNodeService.Ipc;
 
@@ -122,27 +123,95 @@ public sealed class ServiceMenu
     /// Until AetherNetService answers its menu. A service that has just started is reachable before its classes are
     /// made, and says so ("still starting"); this asks again until it answers, for up to a minute.
     /// </summary>
-    /// <exception cref="AetherNetNodeService.AetherNodeException">It did not answer within the minute, or said no.</exception>
+    /// <remarks>
+    /// A service that is locked — AetherNet works only on a device with a screen lock, and opens nothing until that lock
+    /// has been passed since it started — says so too, and why (<see cref="LockChanged"/>): this keeps asking for as long
+    /// as it is locked, because the unlock is the person's to make, and says when it is not locked any more. A key the
+    /// device destroyed is not waited out: it needs the 24 recovery words, so it is thrown for the screen to ask.
+    /// </remarks>
+    /// <exception cref="AetherNetNodeService.AetherNodeException">
+    /// It did not answer within the minute, or said no — <c>NodeLocked</c> with <see cref="AetherNetNodeService.NodeLockWords.KeyLost"/>
+    /// when the key is gone.
+    /// </exception>
     public static async Task UntilAnsweringAsync(IServiceCall line, CancellationToken cancellationToken = default)
     {
         var until = DateTime.UtcNow + AnswerWithin;
-        while (true)
+        var kept = Locks.GetValue(line, _ => new StrongBox<AetherNetNodeService.LockReason?>());
+        AetherNetNodeService.LockReason? locked = null;
+        try
         {
-            try
+            while (true)
             {
-                await line.CallAsync((int)NodeOp.GetWarmUp, null, cancellationToken).ConfigureAwait(false);
-                return;
+                try
+                {
+                    await line.CallAsync((int)NodeOp.GetWarmUp, null, cancellationToken).ConfigureAwait(false);
+                    return;
+                }
+                catch (AetherNetNodeService.AetherNodeException ex)
+                    when (ex.Code == AetherNetNodeService.AetherNodeErrorCode.NodeUnavailable && DateTime.UtcNow < until)
+                {
+                    await Task.Delay(AskAgainAfter, cancellationToken).ConfigureAwait(false);
+                }
+                catch (AetherNetNodeService.AetherNodeException ex)
+                    when (ex.Code == AetherNetNodeService.AetherNodeErrorCode.NodeLocked
+                        && AetherNetNodeService.NodeLockWords.ReasonOf(ex.Message) is var reason
+                        && reason is AetherNetNodeService.LockReason.Locked or AetherNetNodeService.LockReason.NoScreenLock)
+                {
+                    if (locked != reason)
+                    {
+                        locked = reason;
+                        lock (kept) kept.Value = reason;
+                        LockChanged?.Invoke(reason);
+                    }
+
+                    // Waiting on the person: as long as it takes, asked again each second, and the minute for "still
+                    // starting" counted from when it unlocks.
+                    until = DateTime.UtcNow + AnswerWithin;
+                    await Task.Delay(AskAgainWhileLocked, cancellationToken).ConfigureAwait(false);
+                }
             }
-            catch (AetherNetNodeService.AetherNodeException ex)
-                when (ex.Code == AetherNetNodeService.AetherNodeErrorCode.NodeUnavailable && DateTime.UtcNow < until)
+        }
+        finally
+        {
+            if (locked is not null)
             {
-                await Task.Delay(AskAgainAfter, cancellationToken).ConfigureAwait(false);
+                lock (kept) kept.Value = null;
+                LockChanged?.Invoke(null);
             }
         }
     }
 
+    /// <summary>
+    /// AetherNetService is locked, and why (<see cref="AetherNetNodeService.LockReason.Locked"/> waiting for the device's
+    /// unlock, or <see cref="AetherNetNodeService.LockReason.NoScreenLock"/>); null once it is not any more.
+    /// </summary>
+    /// <remarks>
+    /// Said once, when it changes, to whoever listens then. A screen made later reads where things stand with
+    /// <see cref="LockOf"/> as it starts listening.
+    /// </remarks>
+    public static event Action<AetherNetNodeService.LockReason?>? LockChanged;
+
+    /// <summary>
+    /// Why the AetherNetService on <paramref name="line"/> is locked, as it last said while it was waited for; null when it
+    /// is not, or has not said.
+    /// </summary>
+    /// <remarks>
+    /// The app reaches AetherNetService as it starts, before its first screen is made, so a locked one says so before
+    /// anything listens. Heard by nothing, Aether showed "Reaching AetherNetService…" for good, with no Unlock, on
+    /// AngelDust and PixieDust (2026-12-04): the screen joined a wait that had already been told.
+    /// </remarks>
+    public static AetherNetNodeService.LockReason? LockOf(IServiceCall line)
+    {
+        if (!Locks.TryGetValue(line, out var kept)) return null;
+        lock (kept) return kept.Value;
+    }
+
+    // Per line, and gone with it: a test's lines do not tell another test's screen anything.
+    private static readonly ConditionalWeakTable<IServiceCall, StrongBox<AetherNetNodeService.LockReason?>> Locks = new();
+
     private static readonly TimeSpan AnswerWithin = TimeSpan.FromMinutes(1);
     private static readonly TimeSpan AskAgainAfter = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan AskAgainWhileLocked = TimeSpan.FromSeconds(1);
 
     /// <summary>
     /// A function a page hands to a request, answered here for every key the service will ask of it: the service

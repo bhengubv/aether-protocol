@@ -15,12 +15,17 @@ namespace Aether.Platforms.Android;
 public sealed class AndroidServiceCall : IServiceCall, INodeConnector
 {
     private const string ServicePackage = "com.bhengubv.aethernetservice";
+
+    // How long a connect keeps binding while the service is away — restarted, updated — before it says it did not answer.
+    private static readonly TimeSpan BindWithin = TimeSpan.FromMinutes(1);
     private const string BindAction = "com.bhengubv.aethernet.service.BIND";
     private const int Subscribe = 7;
 
     private readonly SemaphoreSlim _binding = new(1, 1);
     private IBinder? _service;
     private Callback? _callback;
+    private Connection? _connection;
+    private DeathWatch? _death;
 
     // This binding's wait until the service answers: bound is not answering, since a service that has just started has
     // its binder a moment before its classes.
@@ -29,6 +34,8 @@ public sealed class AndroidServiceCall : IServiceCall, INodeConnector
     public event Action<int, byte[]>? Told;
 
     public event Action? Connected;
+
+    public event Action? Disconnected;
 
     public bool IsConnected => _service is { IsBinderAlive: true } && _answering is { IsCompletedSuccessfully: true };
 
@@ -54,7 +61,24 @@ public sealed class AndroidServiceCall : IServiceCall, INodeConnector
 
     public async Task ConnectAsync(CancellationToken cancellationToken = default)
     {
-        await BindAsync(cancellationToken).ConfigureAwait(false);
+        // A service being updated or restarted is gone for a few seconds: bound again each second, for up to a minute,
+        // before the person is told it did not answer. Reached the moment the old one died — PixieDust, 5 December, while
+        // Android was still putting the update in — the one try failed at once, and the screen said "did not answer"
+        // with a Try again, where in a moment it would have answered, locked, as every start is.
+        var until = DateTime.UtcNow + BindWithin;
+        while (true)
+        {
+            try
+            {
+                await BindAsync(cancellationToken).ConfigureAwait(false);
+                break;
+            }
+            catch (Exception ex) when (ex is AetherNetNodeService.AetherNodeException { Code: AetherNetNodeService.AetherNodeErrorCode.NodeUnavailable }
+                or TimeoutException && DateTime.UtcNow < until)
+            {
+                await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken).ConfigureAwait(false);
+            }
+        }
 
         // A wait that gave up is tried afresh when asked again.
         var answering = _answering;
@@ -91,14 +115,28 @@ public sealed class AndroidServiceCall : IServiceCall, INodeConnector
     }
 
     // The service answers 1 and the result, or 0, a code and what went wrong.
-    private static byte[] Transact(IBinder service, int code, Action<Parcel> write)
+    private byte[] Transact(IBinder service, int code, Action<Parcel> write)
     {
         var data = Parcel.Obtain();
         var reply = Parcel.Obtain();
         try
         {
             write(data);
-            service.Transact(code, data, reply, 0);
+            try
+            {
+                service.Transact(code, data, reply, 0);
+            }
+            catch (RemoteException ex)
+            {
+                // The service's process is gone — killed, crashed, being updated. Said in the terms every caller already
+                // handles, as BinderNodeClient says it, not as Android's DeadObjectException, which nothing here catches:
+                // PixieDust, 5 December, the first tap after AetherNetService was updated put up "Something went wrong"
+                // and nothing worked again until Reload. And the dead binding is let go, so the next call binds afresh.
+                Lost(service);
+                throw new AetherNetNodeService.AetherNodeException(AetherNetNodeService.AetherNodeErrorCode.NodeUnavailable,
+                    $"AetherNetService went away: {ex.Message}", ex);
+            }
+
             if (reply.ReadInt() == 1) return reply.CreateByteArray() ?? [];
             var error = reply.ReadInt();
             throw new AetherNetNodeService.AetherNodeException((AetherNetNodeService.AetherNodeErrorCode)error, reply.ReadString() ?? "");
@@ -121,17 +159,21 @@ public sealed class AndroidServiceCall : IServiceCall, INodeConnector
         {
             if (_service is { IsBinderAlive: true } again) return again;
 
-            var connection = new Connection();
+            // The binding before this one, if any, goes first: one binding at a time, not one more for every time the
+            // service went away.
+            if (_connection is { } before)
+            {
+                _connection = null;
+                try { global::Android.App.Application.Context.UnbindService(before); } catch (Java.Lang.Exception) { }
+            }
+
+            var connection = new Connection(this);
             if (!global::Android.App.Application.Context.BindService(BindIntent(), connection, Bind.AutoCreate))
                 throw new AetherNetNodeService.AetherNodeException(AetherNetNodeService.AetherNodeErrorCode.NodeUnavailable, "AetherNetService is not installed");
+            _connection = connection;
 
             service = await connection.Bound.Task.WaitAsync(TimeSpan.FromSeconds(20), cancellationToken).ConfigureAwait(false);
-            _service = service;
-
-            // Hand over a callback, so the service can tell the app when something changes.
-            _callback = new Callback(this);
-            var callback = _callback;
-            Transact(service, Subscribe, data => data.WriteStrongBinder(callback));
+            Adopt(service);
         }
         finally
         {
@@ -143,18 +185,87 @@ public sealed class AndroidServiceCall : IServiceCall, INodeConnector
         return service;
     }
 
-    private sealed class Connection : Java.Lang.Object, IServiceConnection
+    /// <summary>Use this service: hear when it dies, and hand it a callback so it can tell the app when something changes.</summary>
+    private void Adopt(IBinder service)
+    {
+        _service = service;
+        _death = new DeathWatch(this, service);
+        try { service.LinkToDeath(_death, 0); } catch (RemoteException) { /* already gone: the first call says so */ }
+
+        _callback ??= new Callback(this);
+        var callback = _callback;
+        Transact(service, Subscribe, data => data.WriteStrongBinder(callback));
+    }
+
+    /// <summary>
+    /// The service this binding held is gone: let go of it, so nothing is asked of a dead one — and say so, so the screens
+    /// go back to reaching it rather than asking it.
+    /// </summary>
+    private void Lost(IBinder service)
+    {
+        if (!ReferenceEquals(_service, service)) return;
+        _service = null;
+        _answering = null;
+        Disconnected?.Invoke();
+    }
+
+    /// <summary>
+    /// Android handed the binding the service again: it restarted — updated, or killed and started again. Use the new one
+    /// and say so when it answers, so the screens ask for what they show instead of waiting on the one that went.
+    /// </summary>
+    private void Restarted(Connection connection, IBinder service)
+    {
+        if (!ReferenceEquals(_connection, connection)) return;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                Adopt(service);
+                _answering = AnsweringAsync();
+            }
+            catch (AetherNetNodeService.AetherNodeException)
+            {
+                // Gone again before it answered: the next call binds afresh.
+            }
+        });
+    }
+
+    private sealed class Connection(AndroidServiceCall owner) : Java.Lang.Object, IServiceConnection
     {
         public TaskCompletionSource<IBinder> Bound { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public void OnServiceConnected(ComponentName? name, IBinder? service)
         {
-            if (service is not null) Bound.TrySetResult(service);
+            if (service is null) return;
+            if (!Bound.TrySetResult(service)) owner.Restarted(this, service);
         }
 
         public void OnServiceDisconnected(ComponentName? name)
         {
+            // The service's process went. Android keeps the binding and connects it again when the service is back.
+            if (owner._service is { } gone) owner.Lost(gone);
         }
+
+        // The binding itself is dead: Android says so when the service's app is updated or reinstalled while a bind is
+        // open or on its way, and nothing arrives on it again. A bind still waiting is told now — PixieDust, 5 December:
+        // the bind made the moment the old service died was force-stopped as the update finished ("pkg removed"), and
+        // Aether waited out its 20 seconds on it before binding afresh. The next bind lets this one go (BindAsync).
+        public void OnBindingDied(ComponentName? name)
+        {
+            Bound.TrySetException(new AetherNetNodeService.AetherNodeException(AetherNetNodeService.AetherNodeErrorCode.NodeUnavailable,
+                "AetherNetService's binding died — its app was updated or reinstalled"));
+            if (owner._service is { } gone) owner.Lost(gone);
+        }
+
+        // The service answered the bind with no interface at all: told now, not after the bind's 20 seconds.
+        public void OnNullBinding(ComponentName? name)
+            => Bound.TrySetException(new AetherNetNodeService.AetherNodeException(AetherNetNodeService.AetherNodeErrorCode.NodeUnavailable,
+                "AetherNetService answered the bind with nothing"));
+    }
+
+    private sealed class DeathWatch(AndroidServiceCall owner, IBinder service) : Java.Lang.Object, IBinderDeathRecipient
+    {
+        public void BinderDied() => owner.Lost(service);
     }
 
     private sealed class Callback(AndroidServiceCall owner) : Binder

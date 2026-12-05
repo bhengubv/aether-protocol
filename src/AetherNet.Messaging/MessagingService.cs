@@ -46,6 +46,12 @@ public sealed class MessagingService : IMessagingService
     private readonly MessagingOptions _options;
     private readonly ILogger<MessagingService> _logger;
 
+    // Messages kept for store-and-forward, by message id: the bundle that carries each, whom for, and until when a resend
+    // is answered "kept" rather than sealed and kept again (MessagingOptions.KeepBackFor).
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, Kept> _kept = new();
+
+    private sealed record Kept(Guid BundleId, string Recipient, DateTime Until);
+
     public event EventHandler<MeshMessage>? MessageReceived;
     public event EventHandler<DeliveryReceipt>? DeliveryConfirmed;
     public event EventHandler<string>? SessionRequired;
@@ -81,6 +87,15 @@ public sealed class MessagingService : IMessagingService
 
         if (string.IsNullOrEmpty(message.SenderUhid))
             message.SenderUhid = _sender.LocalUhid;
+
+        // Already kept for them (store-and-forward), not long ago: the same message again — an app trying again before its
+        // receipt has come — is not sealed again (a ratchet step every time) nor kept as one more bundle. It goes when
+        // they are met.
+        if (_kept.TryGetValue(message.Id, out var kept) && kept.Until > DateTime.UtcNow)
+        {
+            _logger.LogDebug("Message {Id} is already kept for {Recipient}; not sealed or kept again", message.Id, message.RecipientUhid);
+            return true;
+        }
 
         // Wrap the application payload in a 1-byte flag envelope on the *plaintext*
         // side of the cipher, so the wire never sees the flag in the clear.
@@ -205,7 +220,12 @@ public sealed class MessagingService : IMessagingService
                 var priority = message.Priority >= Constants.ProtocolConstants.SosPriority
                     ? BundlePriority.Sos
                     : BundlePriority.Normal;
-                await _dtn.CreateBundleAsync(message.RecipientUhid, message.EncryptedContent, priority, recipientLastGeohash: null, cancellationToken).ConfigureAwait(false);
+                var bundle = await _dtn.CreateBundleAsync(message.RecipientUhid, message.EncryptedContent, priority, recipientLastGeohash: null, cancellationToken).ConfigureAwait(false);
+
+                // One kept copy of a message, never a pile: a newer one, sealed afresh, replaces the one kept before.
+                if (_kept.TryGetValue(message.Id, out var before) && before.BundleId != bundle.Id)
+                    await _dtn.ForgetBundleAsync(before.BundleId, cancellationToken).ConfigureAwait(false);
+                _kept[message.Id] = new Kept(bundle.Id, message.RecipientUhid, DateTime.UtcNow + _options.KeepBackFor);
                 await _store.UpdateStatusAsync(message.Id, MessageStatus.Sent, cancellationToken).ConfigureAwait(false);
                 AetherNetTelemetry.MessagingDtnFallback.Add(1);
                 AetherNetTelemetry.MessagingMessagesSent.Add(1);
@@ -260,6 +280,15 @@ public sealed class MessagingService : IMessagingService
             // Warning, not Debug: this is the single most common way a working link still fails to
             // deliver, and at Debug it was invisible. The specific exception (no session vs a diverged
             // ratchet's auth-tag mismatch) is logged by the cipher where it is actually caught.
+            // What is kept for them was sealed on the session that just failed, and will not open once it is rebuilt: let
+            // it go, so that the next try seals it on the new one.
+            foreach (var (id, keptForThem) in _kept)
+            {
+                if (!string.Equals(keptForThem.Recipient, packet.SourceUhid, StringComparison.Ordinal)) continue;
+                if (_kept.TryRemove(id, out _) && _dtn is not null)
+                    await _dtn.ForgetBundleAsync(keptForThem.BundleId, cancellationToken).ConfigureAwait(false);
+            }
+
             _logger.LogWarning("Data packet {Id} from {Source} could not be decrypted — no session or the ratchet has diverged; dropping it and signalling the host to repair the session", packet.Id, packet.SourceUhid);
             DecryptFailed?.Invoke(this, packet.SourceUhid);
             return;
@@ -320,6 +349,9 @@ public sealed class MessagingService : IMessagingService
             return;
         }
         if (receipt is null || receipt.MessageId == Guid.Empty) return;
+
+        // Delivered: nothing more is kept for it.
+        _kept.TryRemove(receipt.MessageId, out _);
 
         var message = await _store.GetAsync(receipt.MessageId, cancellationToken).ConfigureAwait(false);
         if (message is not null)

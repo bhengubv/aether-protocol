@@ -118,6 +118,16 @@ public sealed class FakeRadioMesh : IRadioMesh
         return Task.FromResult(true);
     }
 
+    /// <summary>The packets asked to go to their person only, whether or not they went.</summary>
+    public List<byte[]> SentToPerson { get; } = [];
+
+    /// <summary>One link, one peer: to the person only is to the peer, when the peer is them, as the real mesh's is.</summary>
+    public Task<bool> SendPacketToPersonAsync(byte[] packetBytes)
+    {
+        SentToPerson.Add(packetBytes);
+        return SendPacketAsync(packetBytes);
+    }
+
     /// <summary>Hand a packet to whatever is listening on this radio.</summary>
     public void Deliver(byte[] packetBytes) => PacketReceived?.Invoke(packetBytes);
 }

@@ -35,13 +35,32 @@
 {
     <GetAetherNetService Flow="_install" />
 }
+else if (!Line.IsConnected && _keyLost)
+{
+    @*  The screen lock was removed and the phone destroyed AetherNet's key with it: the 24 words bring it back.  *@
+    <KeyLost Done="AfterKeyLostAsync" />
+}
 else if (!Line.IsConnected)
 {
     @*  On the device, and not reached yet. Everything below asks AetherNetService what to show, so nothing below can
-        be drawn until it answers: said plainly, with the way to try again when it does not.  *@
+        be drawn until it answers: said plainly, with the way to try again when it does not — and while AetherNet is
+        locked, why, with the phone's own prompt to unlock it a tap away.  *@
     <div role="status" style="min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px; background: var(--bg); color: var(--ink); text-align: center;">
-        <p style="margin: 0; font-weight: 700;">@(_unreached ?? "Reaching AetherNetService…")</p>
-        @if (_unreached is not null)
+        <p style="margin: 0; font-weight: 700;">@(_lock switch
+        {
+            AetherNetNodeService.LockReason.NoScreenLock => AetherNetNodeService.NodeLockWords.NoScreenLock,
+            AetherNetNodeService.LockReason.Locked => AetherNetNodeService.NodeLockWords.Locked,
+            _ => _unreached ?? "Reaching AetherNetService…",
+        })</p>
+        @if (_lock is AetherNetNodeService.LockReason.Locked)
+        {
+            <button class="about" @onclick="AskToUnlock">Unlock</button>
+        }
+        else if (_lock is AetherNetNodeService.LockReason.NoScreenLock)
+        {
+            <button class="about" @onclick="AskToUnlock">Set a screen lock</button>
+        }
+        else if (_unreached is not null)
         {
             <button class="about" @onclick="ReachAsync">Try again</button>
         }
@@ -83,8 +102,9 @@ else
         }
 
         // Lost after it was reached — AetherNetService stopped, or the phone stopped it — and not tried since: reach
-        // it again. After a try that failed, the person says when to try again.
-        if (!Line.IsConnected && !_reaching && _unreached is null && _install is null or { Step: NodeInstallStep.Installed })
+        // it again. After a try that failed, the person says when to try again — and while the key is gone, the 24
+        // words do: reaching again here would be told the same at once, and redraw, without end.
+        if (!Line.IsConnected && !_reaching && !_keyLost && _unreached is null && _install is null or { Step: NodeInstallStep.Installed })
             _ = ReachAsync();
     }
 
@@ -106,10 +126,23 @@ else
 
     private bool _reaching;
 
+    /// <summary>Why AetherNetService is locked, while it is; null when it is not.</summary>
+    private AetherNetNodeService.LockReason? _lock;
+
+    /// <summary>The phone destroyed AetherNet's key when its screen lock was removed: the 24 words are asked for.</summary>
+    private bool _keyLost;
+
     protected override void OnInitialized()
     {
         Warm.Changed += OnChanged;
         Line.Connected += OnConnected;
+        Line.Disconnected += OnDisconnected;
+        ServiceMenu.LockChanged += OnLockChanged;
+
+        // Told before this screen listened: the app reaches AetherNetService as it starts, and a locked one says so once.
+        // Without this read the screen joined a wait that had already been told, and said "Reaching AetherNetService…"
+        // for good, with no Unlock (AngelDust and PixieDust, 2026-12-04).
+        ApplyLock(ServiceMenu.LockOf(Line));
 
         _install = Services.GetService<NodeInstallFlow>();
         if (_install is null)
@@ -161,6 +194,13 @@ else
             // screen was listening.
             await InvokeAsync(StateHasChanged);
         }
+        catch (AetherNetNodeService.AetherNodeException ex) when (ex.Code == AetherNetNodeService.AetherNodeErrorCode.NodeLocked
+            && AetherNetNodeService.NodeLockWords.ReasonOf(ex.Message) == AetherNetNodeService.LockReason.KeyLost)
+        {
+            Services.GetService<ILogger<Routes>>()?.LogWarning("AetherNet's key is gone: the 24 words are asked for");
+            _keyLost = true;
+            await InvokeAsync(StateHasChanged);
+        }
         catch (Exception ex)
         {
             // The exception is for the log. Shown, a release build put its resource key on the screen
@@ -174,6 +214,11 @@ else
             _reaching = false;
         }
     }
+
+    // Lost after it was reached — updated, stopped, killed: drawn again, which takes the app off its pages and back to
+    // reaching it (and, once drawn, OnAfterRenderAsync reaches it), rather than leaving a page to ask the service that went
+    // (IServiceCall.Disconnected).
+    private void OnDisconnected() => _ = InvokeAsync(StateHasChanged);
 
     // Reached while this screen listens — by its own reach, or again after AetherNetService came back: the person's look
     // first, then the app. Reached before it listened is the first render's (OnAfterRenderAsync).
@@ -208,12 +253,54 @@ else
         }
     }
 
+    // Locked, or not any more: said on the screen, and the first time the phone's own prompt put up at once — the unlock
+    // in place, over this app, rather than a hunt for AetherNetService's notification.
+    private void OnLockChanged(AetherNetNodeService.LockReason? reason) => _ = InvokeAsync(() =>
+    {
+        ApplyLock(reason);
+        StateHasChanged();
+    });
+
+    // The prompt once per reason: heard twice — read as this screen starts, then told — it is not put up twice.
+    private void ApplyLock(AetherNetNodeService.LockReason? reason)
+    {
+        var was = _lock;
+        _lock = reason;
+        if (reason is not null && was != reason) AskToUnlock();
+    }
+
+    /// <summary>AetherNetService's own screen, over this app: the phone's lock prompt, or its screen for setting a lock.</summary>
+    private void AskToUnlock()
+    {
+        try
+        {
+            var ask = _lock is AetherNetNodeService.LockReason.NoScreenLock
+                ? AetherNetNodeService.NodeLockWords.AskScreenLock
+                : AetherNetNodeService.NodeLockWords.AskUnlock;
+            Services.GetService<IAetherNetServiceSettings>()?.Ask(ask);
+        }
+        catch (Exception ex)
+        {
+            // Not put up: the phone's next unlock still opens AetherNet, and its notification still asks.
+            Services.GetService<ILogger<Routes>>()?.LogWarning(ex, "could not ask AetherNetService to unlock");
+        }
+    }
+
+    // The 24 words taken, or a new start chosen: AetherNetService waits for the unlock now, so reach it again.
+    private async Task AfterKeyLostAsync()
+    {
+        _keyLost = false;
+        await ReachAsync();
+    }
+
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);
 
     public void Dispose()
     {
         Warm.Changed -= OnChanged;
         Line.Connected -= OnConnected;
+        Line.Disconnected -= OnDisconnected;
+        ServiceMenu.LockChanged -= OnLockChanged;
         if (_install is not null) _install.Changed -= OnInstallChanged;
     }
 }

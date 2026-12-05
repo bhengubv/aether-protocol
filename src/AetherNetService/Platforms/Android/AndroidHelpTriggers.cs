@@ -336,9 +336,22 @@ internal sealed class AndroidHelpTriggers : IDisposable
 
         public void OnSensorChanged(SensorEvent? e)
         {
-            if (e?.Values is not { Count: >= 3 } values)
+            // Android hands over the same event every time, but reading its values makes a new Java array object on
+            // every reading, five a second for as long as the service runs: let go of here (JavaPeers says why).
+            var values = e?.Values;
+            float x, y, z;
+            try
             {
-                return;
+                if (values is not { Count: >= 3 })
+                {
+                    return;
+                }
+
+                (x, y, z) = (values[0], values[1], values[2]);
+            }
+            finally
+            {
+                AetherNet.Transport.Android.JavaPeers.Release(values);
             }
 
             Aware.ShakeWatch? watch;
@@ -347,7 +360,7 @@ internal sealed class AndroidHelpTriggers : IDisposable
                 watch = owner._shake;
             }
 
-            if (watch?.Reading(values[0], values[1], values[2], DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) == true)
+            if (watch?.Reading(x, y, z, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) == true)
             {
                 owner.Asked(HelpTrigger.Shake);
             }

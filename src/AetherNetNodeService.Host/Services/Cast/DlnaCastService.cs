@@ -17,7 +17,7 @@ namespace AetherNetNodeService.Host.Cast;
 ///
 /// <para>
 /// The wire strings are built and checked in <see cref="DlnaProtocol"/>; this class owns the sockets:
-/// the UDP search, the HTTP calls to the renderer, and the <see cref="HttpListener"/> that serves the
+/// the UDP search, the HTTP calls to the renderer, and the <see cref="PlainHttpServer"/> that serves the
 /// bytes (with Range support, which many TVs insist on). The bytes come from the same content store every
 /// other attachment is served from — the TV is just one more thing asking for them.
 /// </para>
@@ -31,8 +31,7 @@ public sealed class DlnaCastService : IDisposable
     private readonly ILogger<DlnaCastService> _log;
     private readonly HttpClient _http;
 
-    private HttpListener? _media;
-    private CancellationTokenSource? _mediaStop;
+    private PlainHttpServer? _media;
     private readonly object _gate = new();
 
     // The one content currently offered to a TV, cached so a TV's Range requests don't re-read it each time.
@@ -171,7 +170,7 @@ public sealed class DlnaCastService : IDisposable
         if (ip is null) { _log.LogDebug("No LAN address — cannot serve media to a TV"); return false; }
 
         StartMediaServer();
-        _serving = new CachedMedia(hash, contentType, bytes);
+        Offer(hash, contentType, bytes);
         var mediaUrl = $"http://{ip}:{MediaPort}/cast/{hash}";
 
         var didl = DlnaProtocol.Didl(title, contentType, mediaUrl);
@@ -263,73 +262,46 @@ public sealed class DlnaCastService : IDisposable
 
     // ── The media server the TV fetches from ──────────────────────────────────────
 
+    // A socket of the service's own, not HttpListener: on Windows that is HTTP.sys, which refuses a network address to a
+    // program installed without administrator rights. See PlainHttpServer.
     private void StartMediaServer()
     {
         lock (_gate)
         {
             if (_media is not null) return;
-            var listener = new HttpListener();
-            listener.Prefixes.Add($"http://+:{MediaPort}/");
-            try { listener.Start(); }
+            var server = new PlainHttpServer(ServeMedia);
+            try { server.Start(MediaPort); }
             catch (Exception ex)
             {
                 _log.LogWarning(ex, "Could not start the cast media server on :{Port}", MediaPort);
+                server.Dispose();
                 return;
             }
-            _media = listener;
-            _mediaStop = new CancellationTokenSource();
-            _ = ServeLoopAsync(listener, _mediaStop.Token);
+            _media = server;
         }
     }
 
-    private async Task ServeLoopAsync(HttpListener listener, CancellationToken token)
+    /// <summary>The TV fetching what it was told to play: the whole of it, or the one range it asked for.</summary>
+    internal PlainHttpServer.Response ServeMedia(PlainHttpServer.Request request)
     {
-        while (!token.IsCancellationRequested)
-        {
-            HttpListenerContext ctx;
-            try { ctx = await listener.GetContextAsync().ConfigureAwait(false); }
-            catch (Exception) { break; }   // listener stopped
-            _ = Task.Run(() => ServeOneAsync(ctx), token);
-        }
+        var media = _serving;
+        if (media is null || !request.Path.EndsWith(media.Hash, StringComparison.Ordinal))
+            return PlainHttpServer.Response.NotFound;
+
+        var bytes = media.Bytes;
+        var headers = new Dictionary<string, string> { ["Accept-Ranges"] = "bytes" };
+
+        // Many TVs open with a Range request; honour a single range so playback starts.
+        request.Headers.TryGetValue("Range", out var range);
+        var (start, end) = ParseRange(range, bytes.Length);
+        var partial = start > 0 || end < bytes.Length - 1;
+        if (partial) headers["Content-Range"] = $"bytes {start}-{end}/{bytes.Length}";
+
+        return new PlainHttpServer.Response(partial ? 206 : 200, media.ContentType, bytes.AsMemory(start, end - start + 1), headers);
     }
 
-    private async Task ServeOneAsync(HttpListenerContext ctx)
-    {
-        try
-        {
-            var media = _serving;
-            var path = ctx.Request.Url?.AbsolutePath ?? "";
-            if (media is null || !path.EndsWith(media.Hash, StringComparison.Ordinal))
-            {
-                ctx.Response.StatusCode = 404;
-                ctx.Response.Close();
-                return;
-            }
-
-            var bytes = media.Bytes;
-            ctx.Response.ContentType = media.ContentType;
-            ctx.Response.Headers["Accept-Ranges"] = "bytes";
-
-            // Many TVs open with a Range request; honour a single range so playback starts.
-            var (start, end) = ParseRange(ctx.Request.Headers["Range"], bytes.Length);
-            if (start > 0 || end < bytes.Length - 1)
-            {
-                ctx.Response.StatusCode = 206;
-                ctx.Response.Headers["Content-Range"] = $"bytes {start}-{end}/{bytes.Length}";
-            }
-
-            var length = end - start + 1;
-            ctx.Response.ContentLength64 = length;
-            if (ctx.Request.HttpMethod != "HEAD")
-                await ctx.Response.OutputStream.WriteAsync(bytes.AsMemory(start, (int)length)).ConfigureAwait(false);
-            ctx.Response.Close();
-        }
-        catch (Exception ex)
-        {
-            _log.LogDebug(ex, "A cast media request failed");
-            try { ctx.Response.Abort(); } catch { /* already gone */ }
-        }
-    }
+    /// <summary>What the TV is offered next, under its content hash: what <see cref="ServeMedia"/> hands over.</summary>
+    internal void Offer(string hash, string contentType, byte[] bytes) => _serving = new CachedMedia(hash, contentType, bytes);
 
     /// <summary>Parse an HTTP Range header ("bytes=start-end") into inclusive bounds; the whole file if absent or malformed.</summary>
     private static (int Start, int End) ParseRange(string? header, int total)
@@ -366,10 +338,8 @@ public sealed class DlnaCastService : IDisposable
 
     public void Dispose()
     {
-        _mediaStop?.Cancel();
-        try { _media?.Stop(); _media?.Close(); } catch { /* already stopped */ }
+        try { _media?.Dispose(); } catch { /* already stopped */ }
         _media = null;
-        _mediaStop?.Dispose();
         _http.Dispose();
     }
 

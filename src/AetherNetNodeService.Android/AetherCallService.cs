@@ -89,10 +89,11 @@ public sealed class AetherCallService : Service
             (GetSystemService(NotificationService) as NotificationManager)?.CreateNotificationChannel(channel);
         }
 
-        var open = PendingIntent.GetActivity(
-            this, 0,
-            PackageManager?.GetLaunchIntentForPackage(PackageName!),
-            PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
+        // Back to the call is back to Aether, by name: this runs in AetherNetService, whose own launch is its
+        // permission prompts. Without Aether on the device there is no call screen to go back to.
+        var open = AetherApp.Open(this) is { } aether
+            ? PendingIntent.GetActivity(this, 0, aether, PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent)
+            : null;
 
         return new NotificationCompat.Builder(this, ChannelId)
             .SetContentTitle(PeerTag is { Length: > 0 } p ? $"On a call with {p}" : "On a call")

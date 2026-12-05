@@ -1,0 +1,235 @@
+@page "/devices"
+@using Aether.Shared.Services
+@using Microsoft.Extensions.DependencyInjection
+@implements IDisposable
+@inject DeviceService Devices
+@inject IServiceProvider Services
+
+<PageTitle>Aether — your devices</PageTitle>
+
+@* IDENTITY_AND_DATA_SOVEREIGNTY.md §3: pair once, hold the new device near one you already have. The new device shows
+   the code; the one you already have reads it. Nothing goes through a server. Both confirm it is you, each on its own
+   device, so neither can be paired on the quiet by whoever is holding it. *@
+<div class="yd">
+    <h1 class="scr-title">Your devices</h1>
+    <p class="lede">Pair your tablet, TV, laptop or another phone with this one. Each keeps its own key; they share your
+        contacts, with no account and no server.</p>
+
+    <section class="yd-card">
+        <div class="glabel">Add a device</div>
+        <p class="yd-step">On the new device, open Aether, go to Settings, Your devices, and choose
+            <b>Show a pairing code</b>. Then scan that code here.</p>
+        @if (_scanner is { CanScan: true })
+        {
+            <button class="primary block" disabled="@_busy" @onclick="Scan">Scan the new device's code</button>
+        }
+        else
+        {
+            <p class="yd-step">This device has no camera to scan with. Show the code on this device instead, and scan it
+                with your phone.</p>
+        }
+    </section>
+
+    <section class="yd-card">
+        <div class="glabel">Pair this device</div>
+        @if (_code is null)
+        {
+            <p class="yd-step">To add this device to the ones you already have, show its code and scan it with your phone.
+                You confirm it's you on both.</p>
+            <button class="primary block" disabled="@_busy" @onclick="ShowCode">Show a pairing code</button>
+        }
+        else
+        {
+            <div class="qr">@((MarkupString)_qrSvg)</div>
+            <p class="yd-step">On your phone, open Aether, go to Settings, Your devices, and choose <b>Scan the new
+                device's code</b>. Keep the two close together. This code works for five minutes.</p>
+            <button class="primary block" @onclick="HideCode">Done</button>
+        }
+    </section>
+
+    @if (_status is { } status)
+    {
+        <p class="yd-status" role="status">@status</p>
+    }
+    @if (_error is { } error)
+    {
+        <p class="warn" role="alert">@error</p>
+    }
+
+    <section class="entry">
+        <div class="glabel">Your other devices</div>
+        @if (_devices.Count == 0)
+        {
+            <p class="yd-step">None yet.</p>
+        }
+        @foreach (var device in _devices)
+        {
+            <div class="req">
+                <span class="yd-dev">
+                    <span class="yd-name">@device.Name</span>
+                    <span class="req-tag">@device.Tag</span>
+                </span>
+                @if (_forgetting == device.Tag)
+                {
+                    <button class="primary small" disabled="@_busy" @onclick="() => Forget(device)">Forget it</button>
+                }
+                else
+                {
+                    <button class="primary small" disabled="@_busy" @onclick="() => _forgetting = device.Tag">Forget</button>
+                }
+            </div>
+        }
+    </section>
+</div>
+
+@code {
+    private IQrScanner? _scanner;
+    private IReadOnlyList<OwnDevice> _devices = Array.Empty<OwnDevice>();
+    private string? _code;
+    private string _qrSvg = "";
+    private string? _status;
+    private string? _error;
+    private string? _forgetting;
+    private bool _busy;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _scanner = Services.GetService<IQrScanner>();
+        Devices.Changed += OnChanged;
+        await Refresh();
+    }
+
+    private void OnChanged() => _ = InvokeAsync(async () =>
+    {
+        var before = _devices.Select(d => d.Tag).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        await Refresh();
+
+        // Showing a code, and a device has just been added: that was the device that read it.
+        if (_code is not null && _devices.FirstOrDefault(d => !before.Contains(d.Tag)) is { } added)
+        {
+            _code = null;
+            _status = $"Paired with {added.Name}. Your contacts are on this device now.";
+        }
+
+        StateHasChanged();
+    });
+
+    private async Task Refresh()
+    {
+        try { _devices = await Devices.ListAsync(); }
+        catch (Exception ex) { _error = $"Your devices could not be read: {ex.Message}"; }
+    }
+
+    private async Task ShowCode()
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        _status = "Confirm it's you. Then this device's code shows.";
+        StateHasChanged();
+        try
+        {
+            _code = await Devices.ShowCodeAsync();
+            _qrSvg = QrSvg.Render(_code);
+            _status = "Waiting for your phone to scan this code.";
+        }
+        catch (global::AetherNetNodeService.Client.OwnerNotConfirmedException ex)
+        {
+            _status = null;
+            _error = $"No code shown. {ex.Message}";
+        }
+        catch (Exception ex)
+        {
+            _status = null;
+            _error = $"No code could be made: {ex.Message}";
+        }
+        finally { _busy = false; }
+    }
+
+    private void HideCode()
+    {
+        _code = null;
+        _status = null;
+    }
+
+    private async Task Scan()
+    {
+        if (_scanner is null || _busy) return;
+        _busy = true;
+        _error = null;
+        _status = null;
+        try
+        {
+            var code = await _scanner.ScanAsync();
+            if (string.IsNullOrWhiteSpace(code)) return;   // backed out of the camera
+
+            if (!DeviceService.IsPairingCode(code))
+            {
+                _error = "That isn't a device's pairing code. On the new device, choose Show a pairing code.";
+                return;
+            }
+
+            _status = "Confirm it's you. Then this waits for the new device to answer; keep the two close together.";
+            StateHasChanged();
+            var added = await Devices.PairAsync(code);
+            _status = $"Added {added.Name}. It has your contacts now.";
+            await Refresh();
+        }
+        catch (global::AetherNetNodeService.Client.OwnerNotConfirmedException ex)
+        {
+            _status = null;
+            _error = $"Not added. {ex.Message}";
+        }
+        catch (global::AetherNetNodeService.AetherNodeException ex)
+        {
+            _status = null;
+            _error = ex.Message;
+        }
+        finally { _busy = false; }
+    }
+
+    private async Task Forget(OwnDevice device)
+    {
+        if (_busy) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Devices.ForgetAsync(device.Tag);
+            _forgetting = null;
+            _status = $"Forgot {device.Name} on this device.";
+            await Refresh();
+        }
+        catch (Exception ex)
+        {
+            _error = $"{device.Name} could not be forgotten: {ex.Message}";
+        }
+        finally { _busy = false; }
+    }
+
+    public void Dispose() => Devices.Changed -= OnChanged;
+}
+
+<style>
+    .yd { max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; }
+    .yd .scr-title { font-size: 1.9rem; font-weight: 830; letter-spacing: -0.02em; color: var(--ink); padding: 4px 2px 0; }
+    .yd .lede { font-size: 0.95rem; line-height: 1.5; color: var(--ink-2); padding: 0 2px; }
+    .yd-card { display: flex; flex-direction: column; align-items: stretch; gap: 10px; background: var(--surface); color: var(--on-surface); --ink: var(--on-surface); --ink-2: var(--on-surface); --ink-3: var(--on-surface); --brand: var(--on-surface); --line: rgba(255,255,255,.35); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; box-shadow: var(--shadow-sm); }
+    .yd-step { font-size: 0.95rem; line-height: 1.5; color: var(--ink-2); margin: 0; }
+    .yd-status { font-size: 0.95rem; font-weight: 600; color: var(--brand); padding: 0 2px; }
+    /* As big as the card allows: a pairing code is dense (61 modules across), and every millimetre of it is a module a
+       cheaper camera can resolve from further away, where it can focus. */
+    .yd .qr { align-self: center; box-sizing: border-box; width: min(100%, 360px); background: #fff; border-radius: 12px; padding: 12px; }
+    .yd .qr svg { width: 100%; height: auto; aspect-ratio: 1 / 1; display: block; }
+    .yd .glabel { font-size: 0.68rem; font-weight: 800; letter-spacing: 1px; text-transform: uppercase; color: var(--ink-3); padding-left: 4px; }
+    .yd .entry { display: flex; flex-direction: column; gap: 10px; }
+    .yd .primary { appearance: none; background: var(--surface-2); color: var(--on-surface-2); border: 1.5px solid var(--on-surface-2); font-weight: 700; font-size: 0.98rem; padding: 14px 18px; border-radius: 12px; cursor: pointer; }
+    .yd .primary:disabled { opacity: .45; cursor: default; }
+    .yd .primary.small { padding: 9px 14px; font-size: 0.85rem; border-radius: 10px; }
+    .yd .block { display: block; width: 100%; }
+    .yd .req { display: flex; align-items: center; justify-content: space-between; gap: 10px; background: var(--surface); color: var(--on-surface); --ink: var(--on-surface); --ink-3: var(--on-surface); border: 1px solid rgba(255,255,255,.35); border-radius: 12px; padding: 12px 14px; }
+    .yd-dev { display: flex; flex-direction: column; gap: 2px; }
+    .yd-name { font-weight: 700; color: var(--ink); }
+    .yd .req-tag { font-family: var(--mono); font-size: 0.85rem; color: var(--ink-3); }
+    .yd .warn { color: var(--brand-deep); font-size: 0.9rem; font-weight: 600; }
+</style>

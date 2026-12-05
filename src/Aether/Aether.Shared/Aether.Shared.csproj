@@ -22,6 +22,8 @@
     <!-- The menu: every request the app can make of AetherNetService, and every push it sends back. The same file
          the service is built from, so the two can never disagree about a number. -->
     <Compile Include="../../../src/AetherNetNodeService.Ipc/NodeOp.cs" Link="Cache/NodeOp.cs" />
+    <!-- And what AetherNetService says while it is locked: the same words, so the app knows which of the three it is. -->
+    <Compile Include="../../../src/AetherNetNodeService/NodeLockWords.cs" Link="Cache/NodeLockWords.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -56,6 +56,10 @@
     <!-- A call records while the app is not on screen; Android 14 refuses that without this. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- AetherNet's own lock: the phone's fingerprint or face sheet, with its PIN, pattern or password, put up by
+         AetherNetService itself to unlock it and to confirm the owner before the 24 recovery words. Granted at
+         install; without it the phone refuses the sheet and only its lock screen's confirm is left. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- An incoming call has to be able to take over the screen, including over the lock screen. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />

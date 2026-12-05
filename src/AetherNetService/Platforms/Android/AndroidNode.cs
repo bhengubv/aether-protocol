@@ -22,9 +22,12 @@ namespace AetherNetService;
 /// </para>
 ///
 /// <para>
-/// It has no UI — a screen is attack surface. It is a network cable: no gate of its own. Security is
-/// upstream, at the phone's lock (biometrics, pattern, PIN); no access to the phone, no access to the
-/// service. So every caller is admitted (<see cref="OpenGrantStore"/>).
+/// It has no UI — a screen is attack surface — but it has a lock of its own (<see cref="NodeLock"/>). It works only on a
+/// phone with a screen lock, and opens nothing of itself until that lock has been passed since it started: its data is
+/// sealed by a key in the phone's secure hardware that only the unlock makes usable (<see cref="AndroidNodeSeal"/>).
+/// Access to the phone is not the gate; access to AetherNet is, so a phone that is taken, or left unlocked, does not
+/// hand over the person's other nodes. Once it is open, every app on the phone is admitted (<see cref="OpenGrantStore"/>),
+/// and the 24 recovery words still need the person to confirm it is them, on AetherNetService's own prompt.
 /// </para>
 ///
 /// <para>
@@ -40,8 +43,17 @@ internal static class AndroidNode
     /// <summary>Everything the node needs, over this phone's radios. <paramref name="dir"/> is where the identity lives.</summary>
     public static void AddServices(IServiceCollection services, string dir)
     {
-        // The key, in the app's own files directory, which Android sandboxes to this app.
-        services.AddSingleton<INodeIdentityStore>(new FileNodeIdentityStore(dir));
+        // The lock: nothing of the node opens until the phone's screen lock has been passed since it started.
+        DataDirectory = dir;
+        Seal = new AndroidNodeSeal(dir, message => global::Android.Util.Log.Info("AetherNetService", message));
+        Lock = new NodeLock(Seal);
+        services.AddSingleton(Lock);
+        services.AddSingleton(Confirmations);
+
+        // The key, sealed with the data key the lock opens. A key kept in the clear before the lock (files/aether-node.key)
+        // is moved in on the first start, so the phone keeps its AetherTag.
+        services.AddSingleton<INodeIdentityStore>(sp =>
+            new SealedNodeIdentityStore(dir, () => sp.GetRequiredService<NodeLock>().Files, "aether-node.key"));
 
         // The real radios.
         services.AddSingleton<IRadioSetup, AndroidRadioSetup>();
@@ -92,9 +104,39 @@ internal static class AndroidNode
     public static void Start(IServiceProvider provider)
     {
         var starting = new StartingNode(provider.GetService<ILoggerFactory>()?.CreateLogger("AetherNetService"));
+        var nodeLock = provider.GetRequiredService<NodeLock>();
+
+        // While locked, every call — the node's and the menu's — says it is locked, and why. Putting the identity back
+        // from the 24 words, or starting again, are answered then too: they are what a lost key needs.
+        starting.WhileShut(nodeLock.Answer);
+        NodeAnswers.NotYet = nodeLock.Answer;
+        NodeAnswers.WhileLocked = (op, argument) => LockedRequests.AnswerAsync(nodeLock, DataDirectory!, op, argument);
+
+        // A restart this service makes itself hands the open key to the next process, so it does not ask again.
+        ServiceRestart.BeforeExit = nodeLock.HandOver;
+
+        // The duress PIN, or a panic button, destroys the key behind the lock and everything sealed under it.
+        PanicWipeService.AlsoDestroy = () =>
+        {
+            Seal?.Forget();
+            LockedRequests.Clear(DataDirectory!);
+        };
+
         AetherNodeAndroidService.Configure(() => starting, new OpenGrantStore());
         new Thread(() => Build(provider, starting)) { IsBackground = true, Name = "AetherNetService start" }.Start();
     }
+
+    /// <summary>AetherNetService's lock, for the screen that puts up the phone's own lock prompt.</summary>
+    internal static NodeLock? Lock { get; private set; }
+
+    /// <summary>What the person confirmed on AetherNetService's own prompt, a moment ago.</summary>
+    internal static OwnerConfirmations Confirmations { get; } = new();
+
+    /// <summary>AetherNetService's own directory.</summary>
+    internal static string? DataDirectory { get; private set; }
+
+    /// <summary>Where the phone keeps the key behind AetherNet's lock.</summary>
+    private static AndroidNodeSeal? Seal { get; set; }
 
     /// <summary>How long ago this process started, in milliseconds: the clock Android's startup limit runs on.</summary>
     internal static long SinceStart()
@@ -102,6 +144,35 @@ internal static class AndroidNode
 
     private static void Build(IServiceProvider provider, StartingNode starting)
     {
+        // The lock first: on a phone just unlocked (after a restart the phone itself made, say) it opens at once; else
+        // this thread waits here for the unlock, and every call is told AetherNet is locked until then. The watch says
+        // why it is locked, and what opens it.
+        var nodeLock = provider.GetRequiredService<NodeLock>();
+        if (!nodeLock.TryOpen())
+        {
+            var watch = new AndroidLockWatch(nodeLock);
+            watch.Start();
+            nodeLock.Opened.GetAwaiter().GetResult();
+            watch.Stop();
+        }
+
+        global::Android.Util.Log.Info("AetherNetService", $"AetherNet is unlocked, {SinceStart()} ms after the process started");
+
+        // The identity put back from the 24 words, after the screen lock was removed: adopted before the node would mint.
+        if (LockedRequests.TakeRestore() is { } words)
+        {
+            try
+            {
+                var restored = new AetherNet.Identity.NodeIdentityRecovery(provider.GetRequiredService<INodeIdentityStore>())
+                    .RestoreFromPhraseAsync(words).AsTask().GetAwaiter().GetResult();
+                global::Android.Util.Log.Info("AetherNetService", $"the identity was put back from the 24 words as {restored}");
+            }
+            catch (Exception ex)
+            {
+                global::Android.Util.Log.Error("AetherNetService", $"the identity could not be put back from the 24 words: {ex.Message}");
+            }
+        }
+
         AetherNodeService node;
         try
         {

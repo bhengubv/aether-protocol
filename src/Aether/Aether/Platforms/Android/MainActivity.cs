@@ -99,6 +99,9 @@ public class MainActivity : MauiAppCompatActivity
 
         // The owner check before showing the recovery words, on Android 7–9 (later versions answer by callback).
         AetherNetNodeService.Android.AndroidOwnerCheck.OnActivityResult(requestCode, resultCode);
+
+        // AetherNetService's own prompt, confirming the owner before the recovery words: its answer.
+        Platforms.Android.ServiceOwnerCheck.OnActivityResult(requestCode, resultCode);
     }
 
     /// <summary>

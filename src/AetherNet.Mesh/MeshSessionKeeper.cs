@@ -111,7 +111,10 @@ public sealed class MeshSessionKeeper : IDisposable
         try
         {
             var bundle = await _signal.GeneratePreKeyBundleAsync(_me.AetherTag, cancellationToken).ConfigureAwait(false);
-            _preKeys.SetLocalBundle(bundle);
+
+            // With this node's word that it is its own: signed by the key its tag is worked out from, without which a
+            // peer refuses it (PreKeyOwnership).
+            _preKeys.SetLocalBundle(PreKeyOwnership.Attest(bundle, _me.PublicKey, _me.Sign));
             _bundlePublished = true;
         }
         finally
@@ -139,7 +142,10 @@ public sealed class MeshSessionKeeper : IDisposable
     private void OnBundleReceived(object? sender, PreKeyBundleReceivedEventArgs e)
     {
         if (e.Bundle is null) return;
-        var peer = !string.IsNullOrEmpty(e.FromUhid) ? e.FromUhid : e.Bundle.Uhid;
+
+        // The tag the bundle has proven it belongs to, not whoever passed it on: the session is stored under the
+        // bundle's tag, so checking for one under the sender's let somebody else's bundle replace a live session.
+        var peer = e.Bundle.Uhid;
         _ = RunAsync(() => AdoptAsync(peer, e.Bundle, CancellationToken.None), "adopt the bundle", peer);
     }
 

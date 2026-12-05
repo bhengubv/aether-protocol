@@ -98,6 +98,15 @@ public sealed class PreKeyExchangeService : IPreKeyExchangeService
         if (body is null)
             return false;
 
+        // Only a request for this node is answered. Pre-key packets carry stable tags, and a radio can hand a packet to
+        // the wrong peer; answering one meant for somebody else is how a device stood in for them (found 2026-12-04).
+        if (!string.Equals(packet.DestinationUhid, _sender.LocalUhid, StringComparison.Ordinal))
+        {
+            _logger.LogDebug("PreKeyRequest {Req} from {Source} was for {Destination}, not this node — ignored",
+                body.RequestId, packet.SourceUhid, packet.DestinationUhid);
+            return false;
+        }
+
         var local = _local;
         if (local is null)
         {
@@ -137,6 +146,16 @@ public sealed class PreKeyExchangeService : IPreKeyExchangeService
             return false;
 
         var bundle = body.ToBundle();
+
+        // Adopted only on its owner's word: the key the tag it names is worked out from, vouching for its identity keys.
+        // A session was stored under whatever tag a bundle claimed, so any device could claim any tag.
+        if (!PreKeyOwnership.IsOwnedByClaimedTag(bundle))
+        {
+            _logger.LogWarning("A pre-key bundle claiming {Uhid}, from {Source}, was not signed by that tag's key — refused",
+                body.Uhid, packet.SourceUhid);
+            return false;
+        }
+
         _received[body.Uhid] = bundle;
         BundleReceived?.Invoke(this, new PreKeyBundleReceivedEventArgs
         {

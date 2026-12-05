@@ -42,8 +42,19 @@ internal sealed class StartingNode : IAetherNodeClient
     private readonly List<Held> _held = [];
     private IAetherNodeClient? _node;
     private Exception? _failed;
+    private Func<AetherNodeException>? _shut;
 
     public StartingNode(ILogger? log = null) => _log = log;
+
+    /// <summary>
+    /// While AetherNet is locked, what every call is told instead of "still starting": that it is locked, and why
+    /// (<see cref="NodeLock.Answer"/>). Asked afresh on each call, so the answer follows the lock.
+    /// </summary>
+    public void WhileShut(Func<AetherNodeException> answer)
+    {
+        ArgumentNullException.ThrowIfNull(answer);
+        lock (_gate) _shut = answer;
+    }
 
     /// <summary>The node is ready: every call from now on is its, and each subscription kept so far is handed to it.</summary>
     /// <exception cref="InvalidOperationException">It was already ready, or already failed.</exception>
@@ -177,7 +188,7 @@ internal sealed class StartingNode : IAetherNodeClient
         {
             why = _node is not null ? null
                 : _failed is { } failed ? CouldNotStart(failed)
-                : new AetherNodeException(AetherNodeErrorCode.NodeUnavailable, StillStarting);
+                : _shut?.Invoke() ?? new AetherNodeException(AetherNodeErrorCode.NodeUnavailable, StillStarting);
             return _node;
         }
     }

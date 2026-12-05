@@ -225,6 +225,303 @@ public class FastRadioHostTests : IDisposable
     // ── Stand-ins ─────────────────────────────────────────────────────────────
 
     /// <summary>A phone with a tag and a key that goes with it.</summary>
+    /// <summary>
+    /// A radio that refuses to host is left alone for a while, longer each time, rather than asked on every pass. It was
+    /// asked every eight seconds: AngelDust's answered "Busy" 2,622 times in three hours, and AetherNetService ran out of
+    /// memory and died, again and again (2026-12-03).
+    /// </summary>
+    [Fact]
+    public async Task A_radio_that_refuses_to_host_is_asked_less_and_less_often_until_it_hosts()
+    {
+        // AngelDust's case: told to join, its peer never hosted, so it stood in to host — and its radio refused.
+        var radio = new RefusingGroup();
+        _store.UpsertContact("7RB9G-97RTG", publicKey: null, byMe: true, byThem: false, via: "typed");
+        var now = DateTimeOffset.UtcNow;
+        var fast = new FastRadioService(new StoreCircleContacts(_store), new Someone("Y6TK9-EW9KK"), radio) { Now = () => now };
+
+        for (var pass = 0; pass < 3; pass++) await fast.BringUpAsync();
+        Assert.Equal(3, radio.Joins);
+        Assert.Equal(0, radio.Asked);
+
+        await fast.BringUpAsync();   // standing in
+        Assert.Equal(1, radio.Asked);
+
+        // Every pass within the pause leaves the radio alone.
+        now += TimeSpan.FromSeconds(4);
+        await fast.BringUpAsync();
+        Assert.Equal(1, radio.Asked);
+
+        // Once it is over, asked again — and refused again, the next pause is twice as long.
+        now += FastRadioService.HostPauseAfter(1);
+        await fast.BringUpAsync();
+        Assert.Equal(2, radio.Asked);
+        now += FastRadioService.HostPauseAfter(1);
+        await fast.BringUpAsync();
+        Assert.Equal(2, radio.Asked);
+        now += FastRadioService.HostPauseAfter(2);
+        await fast.BringUpAsync();
+        Assert.Equal(3, radio.Asked);
+
+        // It hosts at last: the pause is gone.
+        radio.Refuse = false;
+        now += FastRadioService.HostPauseAfter(3);
+        await fast.BringUpAsync();
+        Assert.Equal(4, radio.Asked);
+        Assert.True(radio.Hosting);
+    }
+
+    /// <summary>
+    /// A phone whose own radio will not host joins its peer's group; if the peer cannot host either, there is nothing to
+    /// join. PixieDust, 5 December: "joinGroup failed (Busy)" every eight seconds for an hour and a half, 444 an hour — the
+    /// pattern that ran AngelDust out of memory while hosting was asked every pass.
+    /// </summary>
+    [Fact]
+    public async Task A_group_nobody_hosts_is_knocked_at_less_and_less_often()
+    {
+        var radio = new RefusingGroup();                       // will not host; and nobody hosts, so every join fails
+        var me = new Someone("7RB9G-97RTG");                   // the lower tag: told to host
+        _store.UpsertContact("Y6TK9-EW9KK", publicKey: null, byMe: true, byThem: false, via: "typed");
+        var now = DateTimeOffset.UtcNow;
+        var fast = new FastRadioService(new StoreCircleContacts(_store), me, radio) { Now = () => now };
+
+        await fast.BringUpAsync();                             // told to host, refused: it stands down
+        Assert.Equal(1, radio.Asked);
+
+        // The first knocks come at once, as before ...
+        for (var pass = 0; pass < 3; pass++) await fast.BringUpAsync();
+        Assert.Equal(3, radio.Joins);
+
+        // ... then each waits longer than the last.
+        await fast.BringUpAsync();
+        Assert.Equal(3, radio.Joins);
+        now += FastRadioService.JoinPauseAfter(3);
+        await fast.BringUpAsync();
+        Assert.Equal(4, radio.Joins);
+        now += FastRadioService.JoinPauseAfter(3);
+        await fast.BringUpAsync();
+        Assert.Equal(4, radio.Joins);
+        now += FastRadioService.JoinPauseAfter(4);
+        await fast.BringUpAsync();
+        Assert.Equal(5, radio.Joins);
+    }
+
+    [Fact]
+    public void The_knocks_wait_only_after_the_ones_that_decide_a_stand_in()
+    {
+        Assert.Equal(TimeSpan.Zero, FastRadioService.JoinPauseAfter(1));
+        Assert.Equal(TimeSpan.Zero, FastRadioService.JoinPauseAfter(2));
+        Assert.Equal(TimeSpan.FromSeconds(8), FastRadioService.JoinPauseAfter(3));
+        Assert.Equal(TimeSpan.FromSeconds(16), FastRadioService.JoinPauseAfter(4));
+        Assert.Equal(TimeSpan.FromMinutes(10), FastRadioService.JoinPauseAfter(100));
+    }
+
+    [Fact]
+    public void The_pause_doubles_from_one_pass_and_stops_at_ten_minutes()
+    {
+        Assert.Equal(TimeSpan.Zero, FastRadioService.HostPauseAfter(0));
+        Assert.Equal(TimeSpan.FromSeconds(8), FastRadioService.HostPauseAfter(1));
+        Assert.Equal(TimeSpan.FromSeconds(16), FastRadioService.HostPauseAfter(2));
+        Assert.Equal(TimeSpan.FromSeconds(32), FastRadioService.HostPauseAfter(3));
+        Assert.Equal(TimeSpan.FromMinutes(10), FastRadioService.HostPauseAfter(10));
+        Assert.Equal(TimeSpan.FromMinutes(10), FastRadioService.HostPauseAfter(1000));
+    }
+
+    // ── A pairing: two devices that are not each other's contacts, device to device ────────────────────
+
+    /// <summary>A pairing's meeting as <c>PairingCard.MeetAt</c> makes one: a hex rendezvous only the two can work out.</summary>
+    private static Meeting PairingMeeting(bool opens, string rendezvous = "3F9A01C27B5D4E8F60A1B2C3D")
+        => new(opens ? "pairing" : "Y6TK9-EW9KK", rendezvous, opens);
+
+    private static string GroupFor(Meeting meeting) => GroupCredentials.ForMeeting(meeting)!.NetworkName;
+
+    /// <summary>
+    /// The device being added has nobody added yet, and the Circle's group forms only with somebody to form it with — so
+    /// on the Circle's group alone a pairing never met over Wi-Fi Direct. The owner's word (2026-12-04): device to
+    /// device, over Wi-Fi Direct and Wi-Fi Aware, and the network as the third way.
+    /// </summary>
+    [Fact]
+    public async Task A_device_being_paired_hosts_a_group_of_its_own_with_nobody_added()
+    {
+        var radio = new CountingGroup();
+        var meeting = PairingMeeting(opens: true);
+        var fast = new FastRadioService(new StoreCircleContacts(_store), new Someone("7RB9G-97RTG"), radio);
+
+        fast.MeetFor(meeting, TimeSpan.FromMinutes(5));
+        await fast.BringUpAsync();
+
+        Assert.Equal([$"host {GroupFor(meeting)}"], radio.Asked);
+    }
+
+    [Fact]
+    public async Task The_device_that_read_the_code_joins_it_ahead_of_its_circles_group()
+    {
+        // A contact this phone would host the Circle's group for, as the lower tag.
+        _store.UpsertContact("Y6TK9-EW9KK", publicKey: null, byMe: true, byThem: false, via: "typed");
+        var radio = new CountingGroup();
+        var meeting = PairingMeeting(opens: false);
+        var fast = new FastRadioService(new StoreCircleContacts(_store), new Someone("7RB9G-97RTG"), radio);
+
+        fast.MeetFor(meeting, TimeSpan.FromMinutes(3));
+        await fast.BringUpAsync();
+        await fast.BringUpAsync();   // up: left as it is
+
+        Assert.Equal([$"join {GroupFor(meeting)}"], radio.Asked);
+    }
+
+    [Fact]
+    public async Task Once_the_pairing_is_over_its_group_is_let_go_and_the_circles_comes_back()
+    {
+        _store.UpsertContact("Y6TK9-EW9KK", publicKey: null, byMe: true, byThem: false, via: "typed");
+        var radio = new CountingGroup();
+        var meeting = PairingMeeting(opens: false);
+        var fast = new FastRadioService(new StoreCircleContacts(_store), new Someone("7RB9G-97RTG"), radio);
+        fast.MeetFor(meeting, TimeSpan.FromMinutes(3));
+        await fast.BringUpAsync();
+
+        fast.EndMeeting(meeting);
+        await fast.BringUpAsync();
+
+        var circle = GroupCredentials.ForMeeting(Meeting.With("7RB9G-97RTG", "Y6TK9-EW9KK"))!.NetworkName;
+        Assert.Equal([$"join {GroupFor(meeting)}", "leave", $"host {circle}"], radio.Asked);
+    }
+
+    [Fact]
+    public async Task A_pairing_that_runs_out_lets_its_group_go_by_itself()
+    {
+        var radio = new CountingGroup();
+        var meeting = PairingMeeting(opens: true);
+        var now = DateTimeOffset.UtcNow;
+        var fast = new FastRadioService(new StoreCircleContacts(_store), new Someone("7RB9G-97RTG"), radio) { Now = () => now };
+        fast.MeetFor(meeting, TimeSpan.FromMinutes(5));
+        await fast.BringUpAsync();
+
+        now += TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(1);
+        await fast.BringUpAsync();
+
+        // Nobody added: once the pairing's group goes, nothing takes its place.
+        Assert.Equal([$"host {GroupFor(meeting)}", "leave"], radio.Asked);
+    }
+
+    /// <summary>AngelDust's radio will not host at all (2026-12-03): after a few refusals the two swap who hosts.</summary>
+    [Fact]
+    public async Task A_device_whose_radio_will_not_host_joins_instead_for_the_other_to_host()
+    {
+        var radio = new CountingGroup { RefuseHost = true, RefuseJoin = true };
+        var meeting = PairingMeeting(opens: true);
+        var fast = new FastRadioService(new StoreCircleContacts(_store), new Someone("7RB9G-97RTG"), radio);
+        fast.MeetFor(meeting, TimeSpan.FromMinutes(5));
+
+        for (var pass = 0; pass < 7; pass++) await fast.BringUpAsync();
+
+        var name = GroupFor(meeting);
+        Assert.Equal(
+            [$"host {name}", $"host {name}", $"host {name}", $"join {name}", $"join {name}", $"join {name}", $"host {name}"],
+            radio.Asked);
+    }
+
+    [Fact]
+    public async Task A_meeting_that_is_not_this_one_does_not_end_it()
+    {
+        var radio = new CountingGroup();
+        var meeting = PairingMeeting(opens: true);
+        var fast = new FastRadioService(new StoreCircleContacts(_store), new Someone("7RB9G-97RTG"), radio);
+        fast.MeetFor(meeting, TimeSpan.FromMinutes(5));
+        await fast.BringUpAsync();
+
+        fast.EndMeeting(PairingMeeting(opens: true, rendezvous: "0000000000000000000000000"));
+        await fast.BringUpAsync();
+
+        Assert.Equal([$"host {GroupFor(meeting)}"], radio.Asked);
+    }
+
+    /// <summary>A radio that remembers every host, join and leave it was asked for, and can refuse either.</summary>
+    private sealed class CountingGroup : IWifiDirectGroup
+    {
+        public bool RefuseHost { get; set; }
+
+        public bool RefuseJoin { get; set; }
+
+        public List<string> Asked { get; } = [];
+
+        public string? Group { get; private set; }
+
+        public bool IsSupported => true;
+
+        public bool IsInGroup => Group is not null;
+
+        public event Action<string>? Status { add { } remove { } }
+
+        public event Action? GroupLost { add { } remove { } }
+
+        public Task<WifiDirectCredentials?> HostAsync(CancellationToken cancellationToken = default) =>
+            HostAsync(null, cancellationToken);
+
+        public Task<WifiDirectCredentials?> HostAsync(
+            WifiDirectCredentials? wanted, CancellationToken cancellationToken = default)
+        {
+            Asked.Add($"host {wanted?.NetworkName}");
+            if (RefuseHost) return Task.FromResult<WifiDirectCredentials?>(null);
+            Group = wanted?.NetworkName;
+            return Task.FromResult(wanted);
+        }
+
+        public Task<bool> JoinAsync(
+            WifiDirectCredentials credentials, CancellationToken cancellationToken = default)
+        {
+            Asked.Add($"join {credentials.NetworkName}");
+            if (RefuseJoin) return Task.FromResult(false);
+            Group = credentials.NetworkName;
+            return Task.FromResult(true);
+        }
+
+        public Task LeaveAsync()
+        {
+            Asked.Add("leave");
+            Group = null;
+            return Task.CompletedTask;
+        }
+    }
+
+    /// <summary>A radio that refuses to host until told otherwise, counting each time it is asked.</summary>
+    private sealed class RefusingGroup : IWifiDirectGroup
+    {
+        public bool Refuse { get; set; } = true;
+
+        public int Asked { get; private set; }
+
+        public bool Hosting { get; private set; }
+
+        public bool IsSupported => true;
+
+        public bool IsInGroup => Hosting;
+
+        public event Action<string>? Status { add { } remove { } }
+
+        public event Action? GroupLost { add { } remove { } }
+
+        public Task<WifiDirectCredentials?> HostAsync(CancellationToken cancellationToken = default) =>
+            HostAsync(null, cancellationToken);
+
+        public Task<WifiDirectCredentials?> HostAsync(
+            WifiDirectCredentials? wanted, CancellationToken cancellationToken = default)
+        {
+            Asked++;
+            Hosting = !Refuse;
+            return Task.FromResult(Refuse ? null : wanted);
+        }
+
+        public int Joins { get; private set; }
+
+        public Task<bool> JoinAsync(
+            WifiDirectCredentials credentials, CancellationToken cancellationToken = default)
+        {
+            Joins++;
+            return Task.FromResult(false);
+        }
+
+        public Task LeaveAsync() => Task.CompletedTask;
+    }
+
     private sealed class Someone(string tag, byte[]? key = null) : IIdentityService
     {
         public string AetherTag { get; } = tag;

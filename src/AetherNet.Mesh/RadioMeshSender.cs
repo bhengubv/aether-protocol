@@ -26,22 +26,40 @@ public sealed class RadioMeshSender : IMeshSender
     public string LocalUhid { get; }
     public string? LocalGeohash => null;
 
+    /// <summary>
+    /// Everyone linked right now, on every radio (<see cref="IRadioMesh.LinkedPeople"/>): the store-and-forward layer
+    /// delivers a kept message straight to its person when they are among them.
+    /// </summary>
     public IReadOnlyList<PeerInfo> GetConnectedPeers() =>
-        _radio is { IsLinked: true, PeerTag: { } peer }
-            ? new[] { new PeerInfo
-                {
-                    Uhid = peer,
-                    TransportType = _radio.SelectedRadio,
-                    // Every AetherNet phone runs the store-and-forward stack, so a peer we can reach is a
-                    // peer that can carry a bundle onward. Advertising that is what lets the delay-tolerant
-                    // layer hand a message for an absent friend to whoever happens to be here now.
-                    Capabilities = NodeCapabilities.DtnCarrier,
-                } }
-            : Array.Empty<PeerInfo>();
+        _radio.LinkedPeople
+            .Select(person => new PeerInfo
+            {
+                Uhid = person,
+                TransportType = _radio.SelectedRadio,
+                // Every AetherNet phone runs the store-and-forward stack, so a peer we can reach is a
+                // peer that can carry a bundle onward. Advertising that is what lets the delay-tolerant
+                // layer hand a message for an absent friend to whoever happens to be here now.
+                Capabilities = NodeCapabilities.DtnCarrier,
+            })
+            .ToList();
 
-    // One physical link → one peer. Unicast and broadcast both mean "send to the peer".
+    /// <summary>
+    /// A message — and its receipt, and a store-and-forward bundle — goes to the person it is addressed to or not at all,
+    /// so that "sent" means they got it and a message whose person is not here goes to the store-and-forward layer
+    /// (<see cref="IRadioMesh.SendPacketToPersonAsync"/> says what happened when it did not). Everything else — first
+    /// contact, keys asked for, routes — goes as it always has, to whoever is linked, which a relay may carry on.
+    /// </summary>
     public Task<bool> SendAsync(MeshPacket packet, string nextHopUhid, CancellationToken cancellationToken = default)
-        => _radio.SendPacketAsync(PacketSerializer.Serialize(packet));
+    {
+        var bytes = PacketSerializer.Serialize(packet);
+        return ToThePersonOnly(packet) ? _radio.SendPacketToPersonAsync(bytes) : _radio.SendPacketAsync(bytes);
+    }
+
+    /// <summary>Whether a packet must reach the person it names and nobody else.</summary>
+    public static bool ToThePersonOnly(MeshPacket packet) =>
+        !string.IsNullOrEmpty(packet.DestinationUhid)
+        && packet.Type is PacketType.Data or PacketType.Ack
+            or PacketType.DtnBundle or PacketType.DtnCustodyAck or PacketType.DtnDeliveryReceipt;
 
     public async Task<int> BroadcastAsync(MeshPacket packet, CancellationToken cancellationToken = default)
         => await _radio.SendPacketAsync(PacketSerializer.Serialize(packet)).ConfigureAwait(false) ? 1 : 0;

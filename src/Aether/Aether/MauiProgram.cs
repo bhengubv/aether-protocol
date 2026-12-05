@@ -58,10 +58,11 @@ public static class MauiProgram
         builder.Services.AddSingleton<CallScreen>();
 
 #if ANDROID
-        // Backup: the phone confirms its owner (its own fingerprint, PIN or pattern screen), then this app asks the
-        // service for the 24 words and shows them. Restore is not available from here yet.
+        // Backup: AetherNetService puts up the phone's own prompt (its fingerprint, face, PIN, pattern or password) over
+        // this app and records the confirmation itself, then this app asks it for the 24 words and shows them. The
+        // service hands them out only after its own prompt, whichever app asks.
         builder.Services.AddSingleton<AetherNetNodeService.Client.IOwnerCheck>(_ =>
-            new AetherNetNodeService.Android.AndroidOwnerCheck(() => Microsoft.Maui.ApplicationModel.Platform.CurrentActivity));
+            new Aether.Platforms.Android.ServiceOwnerCheck(() => Microsoft.Maui.ApplicationModel.Platform.CurrentActivity, AetherNetServicePackage));
         // The radios' permissions and switches are AetherNetService's, so it puts up the phone's own prompt for them,
         // over whatever screen of this app the person is on; its page in the phone's settings is the way to the rest.
         builder.Services.AddSingleton<AetherNetNodeService.Client.IAetherNetServiceSettings>(_ =>

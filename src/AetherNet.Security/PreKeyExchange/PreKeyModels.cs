@@ -39,9 +39,21 @@ public sealed class PreKeyResponsePayload
     [JsonPropertyName("signed_pre_key")] public byte[] SignedPreKey { get; set; } = Array.Empty<byte>();
     [JsonPropertyName("signed_pre_key_signature")] public byte[] SignedPreKeySignature { get; set; } = Array.Empty<byte>();
 
+    /// <summary>
+    /// The node key <see cref="Uhid"/> is worked out from, vouching for the identity keys (<see cref="PreKeyOwnership"/>).
+    /// After the pinned fields, and left out when absent, so a bundle without it is byte for byte what it always was.
+    /// </summary>
+    [JsonPropertyName("owner_key"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte[]? OwnerKey { get; set; }
+
+    /// <summary>That key's signature over the tag and the identity keys.</summary>
+    [JsonPropertyName("owner_signature"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public byte[]? OwnerSignature { get; set; }
+
     /// <summary>Project this wire payload into the security-layer <see cref="PreKeyBundle"/>.</summary>
     public PreKeyBundle ToBundle() => new(
-        Uhid, IdentityKey, IdentityKeyX25519, PreKeyId, PreKey, SignedPreKeyId, SignedPreKey, SignedPreKeySignature);
+        Uhid, IdentityKey, IdentityKeyX25519, PreKeyId, PreKey, SignedPreKeyId, SignedPreKey, SignedPreKeySignature,
+        OwnerKey, OwnerSignature);
 
     /// <summary>Build a response payload from a bundle, echoing the originating request id.</summary>
     public static PreKeyResponsePayload FromBundle(Guid requestId, PreKeyBundle b) => new()
@@ -55,6 +67,8 @@ public sealed class PreKeyResponsePayload
         SignedPreKeyId = b.SignedPreKeyId,
         SignedPreKey = b.SignedPreKey,
         SignedPreKeySignature = b.SignedPreKeySignature,
+        OwnerKey = b.OwnerKey,
+        OwnerSignature = b.OwnerSignature,
     };
 }
 

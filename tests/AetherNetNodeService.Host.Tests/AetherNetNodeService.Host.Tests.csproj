@@ -34,6 +34,22 @@
     <!-- And the filters Aether Aware's Bluetooth scan carries on Android, which keep it running with the screen off.
          It names Quiet help's own ID, so the Aware library comes in with it. -->
     <Compile Include="../../src/AetherNetService/Platforms/Android/AwareScanPlan.cs" Link="Service/AwareScanPlan.cs" />
+    <Compile Include="../../src/AetherNetNodeService.Android/PushBackoff.cs" Link="Service/PushBackoff.cs" />
+    <!-- And who those pushes go to: each app process that subscribed, its own. -->
+    <Compile Include="../../src/AetherNetNodeService.Android/PushSubscribers.cs" Link="Service/PushSubscribers.cs" />
+    <!-- And what a Bluetooth link does with a handshake: news is announced and answered once, an echo goes no further. -->
+    <Compile Include="../../src/AetherNet.Transport.Android/BleHandshakeEcho.cs" Link="Service/BleHandshakeEcho.cs" />
+    <!-- AetherNet's lock: what opens it, what it answers while shut, and the files sealed under the key it opens. -->
+    <Compile Include="../../src/AetherNetService/Node/NodeLock.cs" Link="Service/NodeLock.cs" />
+    <!-- And what the lock's watch on Android shows and says while it is shut: words that name what opens it. -->
+    <Compile Include="../../src/AetherNetService/Platforms/Android/LockWatchWords.cs" Link="Service/LockWatchWords.cs" />
+    <Compile Include="../../src/AetherNetService/Node/OwnerConfirmations.cs" Link="Service/OwnerConfirmations.cs" />
+    <Compile Include="../../src/AetherNetService/Node/LockedRequests.cs" Link="Service/LockedRequests.cs" />
+    <Compile Include="../../src/AetherNetService/Node/SealedNodeIdentityStore.cs" Link="Service/SealedNodeIdentityStore.cs" />
+    <Compile Include="../../src/AetherNetService/Node/FileSignalSessionStore.cs" Link="Service/FileSignalSessionStore.cs" />
+    <Compile Include="../../src/AetherNetService/Node/NodeMeshStore.cs" Link="Service/NodeMeshStore.cs" />
+    <!-- And an app's messages held until there is a session and a path: each held once, sent once. -->
+    <Compile Include="../../src/AetherNetService/Node/MeshNodeMessaging.cs" Link="Service/MeshNodeMessaging.cs" />
   </ItemGroup>
 
   <ItemGroup>

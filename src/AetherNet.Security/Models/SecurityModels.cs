@@ -82,6 +82,11 @@ public sealed record EncryptedPayload(
 /// <param name="SignedPreKeyId">The signed pre-key identifier.</param>
 /// <param name="SignedPreKey">The signed pre-key X25519 public key (32 bytes).</param>
 /// <param name="SignedPreKeySignature">Ed25519 signature (by <see cref="IdentityKey"/>) over <see cref="SignedPreKey"/>.</param>
+/// <param name="OwnerKey">
+/// The node key <see cref="Uhid"/> is worked out from (an AetherTag is a hash of it), vouching for <see cref="IdentityKey"/>:
+/// see <c>AetherNet.PreKeys.PreKeyOwnership</c>. Null on a bundle from before bundles were bound to their tag.
+/// </param>
+/// <param name="OwnerSignature">That key's Ed25519 signature over the bundle's tag and identity keys.</param>
 public sealed record PreKeyBundle(
     string Uhid,
     byte[] IdentityKey,
@@ -90,4 +95,6 @@ public sealed record PreKeyBundle(
     byte[] PreKey,
     int SignedPreKeyId,
     byte[] SignedPreKey,
-    byte[] SignedPreKeySignature);
+    byte[] SignedPreKeySignature,
+    byte[]? OwnerKey = null,
+    byte[]? OwnerSignature = null);

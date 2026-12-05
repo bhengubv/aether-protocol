@@ -208,6 +208,18 @@
         </div>
     </section>
 
+    @* The person's other devices (IDENTITY_AND_DATA_SOVEREIGNTY.md §3): a tablet, a TV, a laptop, paired with this one. *@
+    <section class="group">
+        <div class="glabel">Your devices</div>
+        <button class="about" @onclick="@(() => Nav.NavigateTo("/devices"))">
+            <span class="about-body">
+                <span class="about-t">Your devices</span>
+                <span class="about-s">pair your tablet, TV or laptop — they get your contacts, with no account</span>
+            </span>
+            <span class="chev">→</span>
+        </button>
+    </section>
+
     @* Handing somebody the app with no store in the middle. It goes to people you have already added,
        because a stranger you can hand a forty-megabyte package to is a stranger with your attention. *@
     <section class="group">

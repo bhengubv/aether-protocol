@@ -196,6 +196,30 @@ public interface IRadioMesh
     /// </remarks>
     Task<bool> SendPacketAsync(byte[] packetBytes, SendLane lane) => SendPacketAsync(packetBytes);
 
+    /// <summary>
+    /// Send a packet to the person it is addressed to, and to nobody else. False when no linked radio holds them.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="SendPacketAsync(byte[])"/> hands a packet for someone who is not linked to whoever is — a relay may carry
+    /// it on, or the link has not said who it is yet — and calls it sent. Right for a call's frames, which a relay passes
+    /// on as they come; wrong for a message, whose "sent" the messaging core takes for delivered. 5 December: AngelDust's
+    /// word to PixieDust, which was locked, went to the Redmi12 — the phone on the link — was dropped there, and was
+    /// counted sent. A message whose person is not here is kept by the store-and-forward layer instead, which delivers
+    /// it when they are, or hands it on to a phone that takes custody of it. Hosts without per-person links send as
+    /// <see cref="SendPacketAsync(byte[])"/> does.
+    /// </remarks>
+    Task<bool> SendPacketToPersonAsync(byte[] packetBytes) => SendPacketAsync(packetBytes);
+
+    /// <summary>
+    /// Everyone this device holds a link to right now, by tag, on every radio — not only the main radio's last peer.
+    /// A link that has not said who it is yet is not listed.
+    /// </summary>
+    /// <remarks>
+    /// What the store-and-forward layer asks before it delivers a kept message straight to its person. Answered with the
+    /// main radio's peer alone, a person linked on another radio, or second on the same one, waited for a carrier.
+    /// </remarks>
+    IReadOnlyCollection<string> LinkedPeople => IsLinked && PeerTag is { } peer ? [peer] : [];
+
     /// <summary>Raised with a raw, serialized <c>MeshPacket</c> that arrived over a radio.</summary>
     event Action<byte[]>? PacketReceived;
 

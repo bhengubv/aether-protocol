@@ -36,4 +36,14 @@ public interface IServiceCall
 
     /// <summary>The service telling the app something changed: what changed, and the bytes it sent.</summary>
     event Action<int, byte[]>? Told;
+
+    /// <summary>
+    /// The service went away after it was reached — updated, stopped, killed. Nothing the app shows can ask it anything
+    /// until it answers again (<see cref="Connected"/>), so whatever is drawn goes back to reaching it.
+    /// </summary>
+    /// <remarks>
+    /// Unsaid, the pages stayed up and the next one asked the service that was gone: PixieDust, 5 December, AetherNetService
+    /// updated under a running Aether, and "Something went wrong" until Reload. A line that cannot tell says nothing.
+    /// </remarks>
+    event Action? Disconnected { add { } remove { } }
 }

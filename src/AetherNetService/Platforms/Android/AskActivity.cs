@@ -7,6 +7,9 @@ using Android.Net;
 using Android.Nfc;
 using Android.OS;
 using AetherNet.Transport.Android;
+using AetherNetNodeService;
+using AetherNetNodeService.Android;
+using AetherNetNodeService.Client;
 using AndroidSettings = Android.Provider.Settings;
 using AndroidUri = Android.Net.Uri;
 using Log = Android.Util.Log;
@@ -77,8 +80,26 @@ public sealed class AskActivity : Activity
         }
 
         var radio = Intent?.GetStringExtra(RadioExtra);
+
+        // AetherNet's own lock: the phone's lock prompt to unlock it, the phone's screen for setting a lock, or the
+        // phone's prompt to confirm it is the owner for one thing. Answered for anyone — a tap on the locked
+        // notification has no caller to check — because only the owner passes the phone's own prompt.
+        if (radio is NodeLockWords.AskUnlock or NodeLockWords.AskScreenLock or NodeLockWords.AskConfirm)
+        {
+            AskLock(radio, Intent?.GetStringExtra(NodeLockWords.ReasonExtra));
+            return;
+        }
+
         if (FromItsPlaceInTheAppList(Intent) || radio == RadioAsk.Everything)
         {
+            // Locked: unlocked first, and everything asked for once it is.
+            if (AndroidNode.Lock is { State: not LockState.Open })
+            {
+                _thenEverything = true;
+                AskLock(NodeLockWords.AskUnlock, null);
+                return;
+            }
+
             AskForEverything();
             return;
         }
@@ -247,8 +268,120 @@ public sealed class AskActivity : Activity
     protected override void OnActivityResult(int requestCode, Result resultCode, Intent? data)
     {
         base.OnActivityResult(requestCode, resultCode, data);
+
+        // The lock screen's own confirm screen, on Android 7 to 9: its answer goes to the check that put it up.
+        if (AndroidOwnerCheck.OnActivityResult(requestCode, resultCode)) return;
+
+        // Back from the phone's screen for setting a screen lock: unlocked with it, if one was set.
+        if (requestCode == ScreenLockSet)
+        {
+            if (AndroidNodeSeal.Secured) Unlock(UnlockReason);
+            else Done(opened: false);
+            return;
+        }
+
         if (_everything) Next(_step + 1);
         else Finish();
+    }
+
+    // ── AetherNet's lock ─────────────────────────────────────────────────────────
+
+    private const int ScreenLockSet = 2;
+    private const string UnlockReason = "Unlock AetherNet";
+
+    private string? _lockAsk;
+    private string? _reason;
+    private bool _thenEverything;
+
+    /// <summary>
+    /// The phone's own lock prompt for AetherNet's lock: to unlock it, to set a screen lock first where there is none,
+    /// or to confirm it is the owner for one thing (the 24 recovery words). Its answer goes back to the app that asked:
+    /// OK when unlocked or confirmed.
+    /// </summary>
+    private void AskLock(string ask, string? reason)
+    {
+        _lockAsk = ask;
+        _reason = reason;
+        var nodeLock = AndroidNode.Lock;
+
+        if (!AndroidNodeSeal.Secured)
+        {
+            Log.Info(Tag, "lock: no screen lock — the phone's screen for setting one");
+            if (!OpenFor(new Intent(global::Android.App.Admin.DevicePolicyManager.ActionSetNewPassword), ScreenLockSet))
+                Done(opened: false);
+            return;
+        }
+
+        if (nodeLock?.State == LockState.KeyLost)
+        {
+            // The 24 words are typed in Aether, not here.
+            Log.Info(Tag, "lock: the key is gone — the 24 words are asked for in Aether");
+            Done(opened: false);
+            return;
+        }
+
+        if (ask == NodeLockWords.AskUnlock && nodeLock is { State: LockState.Open })
+        {
+            Done(opened: true);
+            return;
+        }
+
+        Unlock(ask == NodeLockWords.AskConfirm ? reason ?? "Confirm it's you" : UnlockReason);
+    }
+
+    private void Unlock(string reason)
+    {
+        Log.Info(Tag, $"lock: the phone's own prompt — {reason}");
+        new AndroidOwnerCheck(() => this, strong: true).ConfirmAsync(reason).ContinueWith(answer =>
+            RunOnUiThread(() => Answered(answer.IsCompletedSuccessfully ? answer.Result : OwnerCheck.NotConfirmed)));
+    }
+
+    private void Answered(OwnerCheck said)
+    {
+        if (said != OwnerCheck.Confirmed)
+        {
+            Log.Info(Tag, $"lock: the prompt answered {said}");
+            Done(opened: false);
+            return;
+        }
+
+        if (_lockAsk == NodeLockWords.AskConfirm && _reason is { Length: > 0 } purpose)
+            AndroidNode.Confirmations.Confirmed(purpose);
+
+        var opened = AndroidNode.Lock?.TryOpen() == true;
+        Log.Info(Tag, $"lock: confirmed — AetherNet is {(opened ? "unlocked" : $"still {AndroidNode.Lock?.State}")}");
+        Done(opened || _lockAsk == NodeLockWords.AskConfirm);
+    }
+
+    private void Done(bool opened)
+    {
+        SetResult(opened ? Result.Ok : Result.Canceled);
+        if (opened && _thenEverything)
+        {
+            _thenEverything = false;
+            AskForEverything();
+            return;
+        }
+
+        Finish();
+    }
+
+    /// <summary>Started for a result under its own code.</summary>
+    private bool OpenFor(Intent intent, int requestCode)
+    {
+        try
+        {
+            StartActivityForResult(intent, requestCode);
+            return true;
+        }
+        catch (ActivityNotFoundException)
+        {
+            return false;
+        }
+        catch (Java.Lang.SecurityException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Started for a result, so this closes the moment the person is back from it.</summary>
