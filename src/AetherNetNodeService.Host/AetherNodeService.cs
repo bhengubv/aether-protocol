@@ -123,14 +123,14 @@ public sealed class AetherNodeService : IAetherNodeClient
     /// <inheritdoc />
     /// <remarks>
     /// Anything an app hands over, except a device link's or a device revocation's body (<see
-    /// cref="Devices.DevicePairing.IsLinkBody"/>, <see cref="Devices.DevicePairing.IsRevocationBody"/>): those are this
+    /// cref="Devices.PairingBodies.IsLinkBody"/>, <see cref="Devices.PairingBodies.IsRevocationBody"/>): those are this
     /// device's word that another device is, or is no longer, the person's own, which AetherNetService gives only when the
     /// person pairs or forgets one. Signed here, they would let any app with a grant vouch a device of its choosing in as
     /// the person's, or cut one of theirs off.
     /// </remarks>
     public async Task<byte[]> SignAsync(ReadOnlyMemory<byte> data, CancellationToken cancellationToken = default)
     {
-        if (Devices.DevicePairing.IsLinkBody(data.Span) || Devices.DevicePairing.IsRevocationBody(data.Span))
+        if (Devices.PairingBodies.IsLinkBody(data.Span) || Devices.PairingBodies.IsRevocationBody(data.Span))
             throw new AetherNodeException(AetherNodeErrorCode.GrantDenied,
                 "AetherNetService signs for the person's devices itself, and only when the person pairs or forgets one.");
 

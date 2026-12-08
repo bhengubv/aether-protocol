@@ -29,7 +29,11 @@
   <!-- The services that joined from the Aether app. .NET 10 only, as they were there: the service and the app that
        use them are .NET 10, and nothing on .NET 9 does. These are the references they had in the app. -->
   <ItemGroup Condition="'$(TargetFramework)' == 'net9.0'">
-    <Compile Remove="Services/**;Data/**" />
+    <Compile Remove="Services/**;Data/**;Devices/**" />
+    <!-- Pairing stands on the services and their data; only what the node checks before it signs is built for .NET 9. -->
+    <Compile Include="Devices/PairingBodies.cs" />
+    <!-- The node refuses to sign a pre-key ownership or a device link for an app (AetherNodeService.SignAsync). -->
+    <ProjectReference Include="../AetherNet.Security/AetherNet.Security.csproj" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net10.0'">
     <ProjectReference Include="../AetherNet.BitTorrent/AetherNet.BitTorrent.csproj" />

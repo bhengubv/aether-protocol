@@ -120,7 +120,9 @@
   <!-- The classes that joined the node from the Aether app are .NET 10 only, as they are in the node's own projects:
        Host's Services and Data, and twelve of the Android binding's files. -->
   <ItemGroup Condition="$(TargetFramework.StartsWith('net9.0'))">
-    <Compile Remove="../../src/AetherNetNodeService.Host/Services/**;../../src/AetherNetNodeService.Host/Data/**" />
+    <Compile Remove="../../src/AetherNetNodeService.Host/Services/**;../../src/AetherNetNodeService.Host/Data/**;../../src/AetherNetNodeService.Host/Devices/**" />
+    <!-- Pairing stands on the services and their data; only what the node checks before it signs is built for .NET 9. -->
+    <Compile Include="../../src/AetherNetNodeService.Host/Devices/PairingBodies.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(TargetFramework)' == 'net9.0-android'">
     <Compile Remove="../../src/AetherNetNodeService.Android/AetherCallService.cs" />

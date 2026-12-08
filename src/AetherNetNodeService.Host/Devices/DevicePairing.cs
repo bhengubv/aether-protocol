@@ -73,20 +73,14 @@ public sealed partial class DevicePairing : IDisposable
     /// device is the person's own, so AetherNetService gives it only here, once the person has confirmed — and an app
     /// asking the node to sign bytes of this shape is refused.
     /// </summary>
-    public static bool IsLinkBody(ReadOnlySpan<byte> data)
-    {
-        const int fixedPart = 1 + 2 + 32 + 8;
-        if (data.Length < fixedPart || data[0] != DeviceLinkCodec.FormatVersion) return false;
-        var idLength = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(data[1..3]);
-        return data.Length == fixedPart + idLength;
-    }
+    public static bool IsLinkBody(ReadOnlySpan<byte> data) => PairingBodies.IsLinkBody(data);
 
     /// <summary>
     /// Whether <paramref name="data"/> is what a device revocation signs: it begins with the revocation's own domain tag
     /// (<see cref="DeviceRevocationCodec.SignedBody"/>). Cutting one of the person's devices off is AetherNetService's to
     /// sign, when the person forgets it — never an app's.
     /// </summary>
-    public static bool IsRevocationBody(ReadOnlySpan<byte> data) => data.StartsWith("aether-device-revocation-v1"u8);
+    public static bool IsRevocationBody(ReadOnlySpan<byte> data) => PairingBodies.IsRevocationBody(data);
 
     /// <summary>How long a card shown stays good.</summary>
     public static readonly TimeSpan CardLasts = TimeSpan.FromMinutes(5);
