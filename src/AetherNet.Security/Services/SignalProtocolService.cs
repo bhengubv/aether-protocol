@@ -608,7 +608,7 @@ public sealed class SignalProtocolService : ISignalProtocolService
                         Ciphertext: combined,
                         Nonce: nonce,
                         MessageType: 1,
-                        SenderUhid: senderUhid,
+                        SenderUhid: string.Empty,   // never read: the packet says who sent it, and the envelope names nobody on the air
                         Counter: counter,
                         InitiatorIdentityKeyX25519: (byte[])session.InitiatorIdentityKeyX25519.Clone(),
                         // Backward-compat field — equals SenderEphemeralKeyX25519 on the first message
@@ -648,7 +648,7 @@ public sealed class SignalProtocolService : ISignalProtocolService
                     Ciphertext: combined,
                     Nonce: nonce,
                     MessageType: 0,
-                    SenderUhid: senderUhid,
+                    SenderUhid: string.Empty,   // never read: the packet says who sent it, and the envelope names nobody on the air
                     Counter: counter,
                     SenderEphemeralKeyX25519: ratchetPub,
                     PreviousChainCount: session.PreviousChainCount);

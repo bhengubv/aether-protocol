@@ -65,7 +65,7 @@ public class AttachmentTests : IDisposable
     /// incoming attachment:
     /// </para>
     /// <para>
-    /// <c>Could not handle an attachment AETHERATT from QQQEY-MSMP8 — SQLite Error 1: 'no such column:
+    /// <c>Could not handle an attachment XQ7F3KATT from QQQEY-MSMP8 — SQLite Error 1: 'no such column:
     /// attachment_hash'</c>
     /// </para>
     /// <para>

@@ -26,7 +26,7 @@ namespace AetherNet.Transport.Windows.Services;
 /// <h3>How it works</h3>
 /// <list type="number">
 ///   <item><description>Scans for peripherals advertising <see cref="NfcGattConstants.ServiceUuid"/>
-///     (built from the Aether NFC AID <c>F061657468657200</c>).</description></item>
+///     (built from the Aether NFC AID <c>F059A7A8CF87A800</c>).</description></item>
 ///   <item><description>Ignores any advertisement weaker than −40 dBm — the "tap" gate.</description></item>
 ///   <item><description>Connects, subscribes to <see cref="NfcGattConstants.NotifyCharacteristic"/>,
 ///     and writes outbound bytes to <see cref="NfcGattConstants.WriteCharacteristic"/>.</description></item>

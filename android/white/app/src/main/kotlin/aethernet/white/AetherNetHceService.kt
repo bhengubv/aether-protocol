@@ -6,11 +6,11 @@ import android.util.Log
 
 // ── Aether White AID ──────────────────────────────────────────────────────────
 // F0  = Proprietary AID prefix (ISO 7816)
-// 6165746865 72 = "aether" in ASCII
+// 59 A7 A8 CF 87 A8 = random, so the ID says nothing about whose software answers (it used to spell "aether")
 // 00  = NUL terminator
-// Full: F0 61 65 74 68 65 72 00  (8 bytes)
+// Full: F0 59 A7 A8 CF 87 A8 00  (8 bytes)
 private const val TAG        = "AetherNetHCE"
-private const val AETHERNET_AID = "F061657468657200"
+private const val AETHERNET_AID = "F059A7A8CF87A800"
 
 private val SELECT_AID_HEADER = byteArrayOf(0x00, 0xA4.toByte(), 0x04, 0x00)
 private val SUCCESS_SW        = byteArrayOf(0x90.toByte(), 0x00)

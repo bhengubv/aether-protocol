@@ -320,7 +320,7 @@ public class DevicePairingTests
     {
         Assert.True(DevicePairing.IsPairing("AETHERDEVICE\n{\"kind\":\"pair\"}"u8));
         Assert.False(DevicePairing.IsPairing("\u0001hello"u8));     // a chat message's first byte is its kind
-        Assert.False(DevicePairing.IsPairing("AETHERADD{}"u8));     // the add-back handshake is not pairing
+        Assert.False(DevicePairing.IsPairing("XQ7F3KADD{}"u8));     // the add-back handshake is not pairing
         Assert.False(DevicePairing.IsPairing([]));
     }
 

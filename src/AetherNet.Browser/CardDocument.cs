@@ -34,7 +34,7 @@ public sealed class CardDocument
     };
 
     /// <summary>The media type a card is published under — never <c>text/html</c>.</summary>
-    public const string ContentType = "application/vnd.aether.card+json";
+    public const string ContentType = "application/vnd.card+json";
 
     public string ToJson() => JsonSerializer.Serialize(this, Options);
 

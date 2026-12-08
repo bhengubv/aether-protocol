@@ -2,7 +2,7 @@
 <!--
   Aether White NFC HCE service descriptor.
 
-  AID: F061657468657200
+  AID: F059A7A8CF87A800
        F0               = proprietary AID prefix (ISO 7816-4 §10.2.1.5)
        61 65 74 68 65 72 = "aether" in ASCII
        00               = NUL terminator
@@ -18,7 +18,7 @@
         android:description="@string/hce_description"
         android:category="other">
 
-        <aid-filter android:name="F061657468657200" />
+        <aid-filter android:name="F059A7A8CF87A800" />
 
     </aid-group>
 

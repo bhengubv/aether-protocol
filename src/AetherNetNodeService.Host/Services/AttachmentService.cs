@@ -35,13 +35,13 @@ namespace AetherNetNodeService.Host;
 public sealed class AttachmentService : IDisposable
 {
     /// <summary>An offer: here is what I am sending you, and how it is chunked.</summary>
-    private const string OfferMarker = "AETHERATT";
+    private const string OfferMarker = "XQ7F3KATT";
 
     /// <summary>One chunk of it.</summary>
-    private const string ChunkMarker = "AETHERACH";
+    private const string ChunkMarker = "XQ7F3KACH";
 
     /// <summary>The chunks I am still missing — sent on receiving an offer, and again to resume.</summary>
-    private const string WantMarker = "AETHERAWT";
+    private const string WantMarker = "XQ7F3KAWT";
 
     /// <summary>
     /// Bytes per chunk on the wire.

@@ -349,6 +349,8 @@ public sealed class MessagingService : IMessagingService
             return;
         }
         if (receipt is null || receipt.MessageId == Guid.Empty) return;
+        if (string.IsNullOrEmpty(receipt.RecipientUhid)) receipt.RecipientUhid = packet.SourceUhid;
+        if (string.IsNullOrEmpty(receipt.SenderUhid)) receipt.SenderUhid = _sender.LocalUhid;
 
         // Delivered: nothing more is kept for it.
         _kept.TryRemove(receipt.MessageId, out _);
@@ -370,8 +372,10 @@ public sealed class MessagingService : IMessagingService
         var receipt = new DeliveryReceipt
         {
             MessageId = dataPacket.Id,
-            SenderUhid = dataPacket.SourceUhid,
-            RecipientUhid = _sender.LocalUhid,
+            // Neither phone is named in a receipt on the air: who it is from and for is the packet's, and the end that
+            // gets it fills them in from there (HandleIncomingAckAsync).
+            SenderUhid = string.Empty,
+            RecipientUhid = string.Empty,
             HopCount = Math.Max(1, Constants.ProtocolConstants.DefaultTtl - dataPacket.Ttl + 1),
             TransportType = "mesh",
         };

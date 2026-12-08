@@ -59,6 +59,7 @@
     <Project Path="tests/AetherNet.Cards.Tests/AetherNet.Cards.Tests.csproj" />
     <Project Path="tests/AetherNet.Core.Tests/AetherNet.Core.Tests.csproj" />
     <Project Path="tests/AetherNetNodeService.Tests/AetherNetNodeService.Tests.csproj" />
+    <Project Path="tests/AetherNetService.Tests/AetherNetService.Tests.csproj" />
     <Project Path="tests/AetherNetNodeService.Host.Tests/AetherNetNodeService.Host.Tests.csproj" />
     <Project Path="tests/AetherNetNodeService.Help.Tests/AetherNetNodeService.Help.Tests.csproj" />
     <Project Path="tests/AetherNetNodeService.Client.Tests/AetherNetNodeService.Client.Tests.csproj" />

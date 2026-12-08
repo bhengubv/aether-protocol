@@ -31,7 +31,7 @@ namespace AetherNetNodeService.Host;
 public static class Handoff
 {
     /// <summary>"Here is what I am holding." Rides <c>PacketType.Data</c>, like every other envelope here.</summary>
-    public const string Marker = "AETHERHOF";
+    public const string Marker = "XQ7F3KHOF";
 
     /// <summary>
     /// "I just touched your phone — what have you got?"
@@ -41,7 +41,7 @@ public static class Handoff
     /// it touched. It therefore has to speak first. That is why this exists and why the gesture still
     /// reads as giving even though the asking runs the other way.
     /// </remarks>
-    public const string WantMarker = "AETHERHOW";
+    public const string WantMarker = "XQ7F3KHOW";
 
     /// <summary>
     /// The wire version.

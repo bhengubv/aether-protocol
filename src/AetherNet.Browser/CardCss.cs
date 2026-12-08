@@ -86,6 +86,11 @@ public static class CardCss
         if (css.Length > Most) css = css[..Most];
         foreach (var (what, with) in Reaches) css = what.Replace(css, with);
 
+        // The stylesheet is written into the page's own <style> element, so "</style" in it would end that element and
+        // whatever follows would be the page's: a stranger's script. CSS has no use for "<" outside a string, and
+        // inside one the escape reads the same.
+        css = css.Replace("<", @"\3c ", StringComparison.Ordinal);
+
         // Braces have to balance before anything is scoped, or a stray one lets a later rule out.
         if (css.Count(c => c == '{') != css.Count(c => c == '}')) return "";
 

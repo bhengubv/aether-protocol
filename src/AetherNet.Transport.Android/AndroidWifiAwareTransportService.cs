@@ -54,7 +54,7 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     /// to be. Anything longer is rejected at publish time rather than truncated.
     /// </para>
     /// </summary>
-    private const string ServiceName = "aethernet";
+    private const string ServiceName = AetherNet.Transport.OnTheAirNames.WifiAwareService;
 
     /// <summary>
     /// The TCP port both ends of an Aware data path use by agreement: the publisher listens on it and the

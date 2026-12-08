@@ -320,6 +320,22 @@ public sealed class WelcomeRadiosTests : IDisposable
         }
     }
 
+    /// <summary>
+    /// What the ledger asks of setup (AppInfo/AetherNet/02_REMAINING_WORK.md §0a, step 1): it "sets up AetherNet across
+    /// all radios, can't be skipped". With every radio still waiting on the phone's permission, the person cannot move
+    /// past them.
+    /// </summary>
+    [Fact]
+    public void Setup_cannot_move_past_the_radios_while_every_one_is_waiting()
+    {
+        _ctx.Services.AddSingleton<IAetherNetServiceSettings>(_settings);
+        _node.Link = Waiting();
+        var cut = AtTheRadios();
+
+        Assert.True(cut.Find(".wiz-foot button.primary").HasAttribute("disabled"),
+            "Continue is on while every radio is still waiting for the phone's permission");
+    }
+
     /// <summary>The node as AetherNetService holds it: a link state, and a way to push a new one.</summary>
     private sealed class FakeNode : IAetherNodeClient
     {

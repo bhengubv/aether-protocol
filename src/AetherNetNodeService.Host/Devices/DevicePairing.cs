@@ -60,7 +60,7 @@ public sealed partial class DevicePairing : IDisposable
     /// <summary>
     /// What every pairing message begins with. The mesh carries no message type to the other side — what arrives says
     /// "text" whatever was sent — so a pairing message says what it is in its own bytes, as the add-back handshake's
-    /// "AETHERADD" does. AetherNetService keeps these to itself: no app sees one.
+    /// "XQ7F3KADD" does. AetherNetService keeps these to itself: no app sees one.
     /// </summary>
     public static ReadOnlySpan<byte> Prefix => "AETHERDEVICE\n"u8;
 

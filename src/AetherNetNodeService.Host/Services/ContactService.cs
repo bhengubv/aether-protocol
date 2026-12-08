@@ -21,7 +21,7 @@ namespace AetherNetNodeService.Host;
 public sealed class ContactService
 {
     /// <summary>Marks our add-request payload inside a generic Data packet.</summary>
-    private const string Marker = "AETHERADD";
+    private const string Marker = "XQ7F3KADD";
 
     private static readonly JsonSerializerOptions Json = new()
     {

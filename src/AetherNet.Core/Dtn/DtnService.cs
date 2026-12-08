@@ -321,7 +321,10 @@ public sealed class DtnService : IDtnService
         {
             Type = PacketType.DtnBundle,
             SourceUhid = _sender.LocalUhid,
-            DestinationUhid = bundle.RecipientUhid,
+            // The phone it is handed to: its recipient, or a carrier who will meet them. The recipient travels inside the
+            // bundle. Addressed to the recipient, a copy for a carrier went nowhere, since a bundle goes only to the
+            // person its packet names.
+            DestinationUhid = nextHopUhid,
             Ttl = ProtocolConstants.DtnTtl,
             Priority = (byte)Math.Clamp((int)bundle.Priority, 0, byte.MaxValue),
             Payload = DtnEnvelopeSerializer.SerializeBundle(bundle),

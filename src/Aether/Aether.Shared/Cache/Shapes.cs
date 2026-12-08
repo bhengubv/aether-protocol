@@ -49,7 +49,7 @@ namespace AetherNet.Browser
 
     public class CardDocument
     {
-        public const string ContentType = "application/vnd.aether.card+json";
+        public const string ContentType = "application/vnd.card+json";
         [global::System.Text.Json.Serialization.JsonPropertyName("v")] public int Version { get; set; }
         [global::System.Text.Json.Serialization.JsonPropertyName("title")] public string Title { get; set; } = default!;
         [global::System.Text.Json.Serialization.JsonPropertyName("blocks")] public global::System.Collections.Generic.List<global::AetherNet.Browser.CardBlock> Blocks { get; set; } = default!;

@@ -50,10 +50,11 @@ internal static class NodeCore
         // separate sessions for one pair across a restart.
         // Sealed too: a session opens every message to and from its contact.
         services.AddSingleton<ISignalSessionBlobStore>(sp => new FileSignalSessionStore(dir, sp.GetService<NodeLock>()?.Files));
+        // Aether's features use these sessions too (ServicesCore), so one bundle must build one session.
         services.AddSingleton<ISignalProtocolService>(sp =>
-            new SignalProtocolService(
+            new OneSessionPerContact(new SignalProtocolService(
                 sp.GetRequiredService<ILogger<SignalProtocolService>>(),
-                sp.GetRequiredService<ISignalSessionBlobStore>()));
+                sp.GetRequiredService<ISignalSessionBlobStore>())));
 
         // The reliable messaging core — the wiring the Aether app used, moved to where the mesh now lives.
         // Sealing (Signal), the outbox, retries, delivery receipts, DTN fallback ON, central relay OFF.
@@ -70,12 +71,13 @@ internal static class NodeCore
             new CircleDirectoryWireResolver(
                 sp.GetRequiredService<CircleDirectory>(),
                 sp.GetRequiredService<IIdentityService>()));
-        services.AddSingleton<AetherNet.Dtn.IDtnService>(sp =>
+        services.AddSingleton<AetherNet.Dtn.IDtnService>(sp => new CarryAtOnce(
             new AetherNet.Dtn.DtnService(
                 sp.GetRequiredService<AetherNet.Routing.IMeshSender>(),
                 new AetherNet.Storage.KeyValueDtnBundleStore(
                     new AetherNet.Storage.FileSystemKeyValueStore(Path.Combine(dir, "dtn"))),
-                logger: sp.GetService<ILogger<AetherNet.Dtn.DtnService>>()));
+                logger: sp.GetService<ILogger<AetherNet.Dtn.DtnService>>()),
+            sp.GetService<ILogger<CarryAtOnce>>()));
         services.AddSingleton<IMessagingService>(sp =>
             new MessagingService(
                 sp.GetRequiredService<AetherNet.Routing.IMeshSender>(),
@@ -92,6 +94,23 @@ internal static class NodeCore
                 resolver: sp.GetRequiredService<AetherNet.Routing.IWireAddressResolver>(),
                 dtn: sp.GetRequiredService<AetherNet.Dtn.IDtnService>(),
                 logger: sp.GetService<ILogger<MeshInboundDispatcher>>()));
+
+        // Store and forward: what the core keeps for somebody out of range goes when they link, or a phone that will meet
+        // them does; and what a carrier brings for this device is opened by the core like any message.
+        services.AddSingleton(sp => new DtnCarrierService(
+            sp.GetRequiredService<AetherNet.Dtn.IDtnService>(),
+            sp.GetRequiredService<IMessagingService>(),
+            sp.GetRequiredService<IIdentityService>(),
+            sp.GetRequiredService<IRadioMesh>(),
+            sp.GetService<ILogger<DtnCarrierService>>()));
+
+        // The rotating-address key handover, one per device (NodeCore.Start wires it; chat's goes through it too).
+        services.AddSingleton(sp => new RoutingKeyShare(
+            sp.GetRequiredService<IIdentityService>(),
+            sp.GetRequiredService<CircleDirectory>(),
+            sp.GetRequiredService<ISignalProtocolService>(),
+            sp.GetRequiredService<IRadioMesh>(),
+            sp.GetService<ILogger<RoutingKeyShare>>()));
 
         // Secure sessions: this node's pre-key bundle, asking a peer for theirs, building and repairing the session.
         // The core cannot do this itself — it holds no pre-keys — so it asks, and the keeper answers.
@@ -113,7 +132,10 @@ internal static class NodeCore
                 sp.GetRequiredService<IMessagingService>(),
                 sp.GetRequiredService<MeshSessionKeeper>(),
                 sp.GetRequiredService<IRadioMesh>(),
-                sp.GetService<ILogger<MeshNodeMessaging>>()));
+                sp.GetService<ILogger<MeshNodeMessaging>>(),
+                // Held across a restart, sealed like the node's other files.
+                Path.Combine(dir, "held.json"),
+                sp.GetService<NodeLock>()?.Files));
         // AetherNet's nearby radios on or off, for every app on the device — a file beside the identity. And each radio
         // on or off, the same way: every one on until the person switches it off in an app. The radios read the same
         // switches as they come up (IRadioSwitches), so a head registers its radio mesh and gets them for free.
@@ -190,7 +212,22 @@ internal static class NodeCore
         var sessions = provider.GetRequiredService<MeshSessionKeeper>();
         dispatcher.Register(AetherNet.Protocol.PacketType.PreKeyRequest, (packet, _) => sessions.HandlePreKeyAsync(packet));
         dispatcher.Register(AetherNet.Protocol.PacketType.PreKeyResponse, (packet, _) => sessions.HandlePreKeyAsync(packet));
+
+        // Aether's features send on Data too, each behind its own marker, and open what they get themselves. Only a
+        // sealed message is the messaging core's: anything else it would take for a broken session, and drop the one
+        // that works.
+        var messaging = provider.GetRequiredService<IMessagingService>();
+        dispatcher.Register(AetherNet.Protocol.PacketType.Data, (packet, ct) =>
+            IsSealed(packet.Payload) ? messaging.HandleAsync(packet, ct) : Task.CompletedTask);
         radio.PacketReceived += bytes => _ = dispatcher.OnBytesAsync(radio.PeerTag, bytes);
+        provider.GetRequiredService<DtnCarrierService>().Prime();
+
+        // Rotating addresses (PRIVACY_HARDENING_DESIGN T2): once a session is up the two hand each other, inside it, the
+        // key their rotating addresses come from, and the radio stops naming either of them. Chat's format: once
+        // Aether's list is up its handler takes this one's place and does the same.
+        var keys = provider.GetRequiredService<RoutingKeyShare>();
+        dispatcher.Register(AetherNet.Protocol.PacketType.EridAnnounce, (packet, ct) => keys.ReceiveAsync(packet, ct));
+        sessions.SessionEstablished += peer => _ = keys.ShareAsync(peer);
 
         // Publish this node's bundle now, so a peer's first request can be answered.
         _ = Task.Run(async () =>
@@ -206,5 +243,21 @@ internal static class NodeCore
         });
 
         return node;
+    }
+
+    /// <summary>Whether a Data payload is a sealed message, as the messaging core seals it: a JSON envelope.</summary>
+    private static bool IsSealed(byte[]? payload)
+    {
+        if (payload is not { Length: > 0 } || payload[0] != (byte)'{') return false;
+        try
+        {
+            EncryptedPayloadCodec.Deserialize(payload);
+            return true;
+        }
+        catch (Exception)
+        {
+            // Not an envelope (JSON that is not one, or one missing a part): not the messaging core's.
+            return false;
+        }
     }
 }

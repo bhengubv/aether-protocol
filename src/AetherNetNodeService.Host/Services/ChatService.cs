@@ -26,13 +26,13 @@ namespace AetherNetNodeService.Host;
 public sealed class ChatService
 {
     /// <summary>Marks a chat payload inside a generic Data packet.</summary>
-    private const string Marker = "AETHERMSG";
+    private const string Marker = "XQ7F3KMSG";
 
     /// <summary>Marks a delivery receipt. Same length as <see cref="Marker"/> on purpose.</summary>
-    private const string AckMarker = "AETHERACK";
+    private const string AckMarker = "XQ7F3KACK";
 
     /// <summary>Marks anything to do with a group — a message in one, or news of one.</summary>
-    private const string GroupMarker = "AETHERGRP";
+    private const string GroupMarker = "XQ7F3KGRP";
 
     /// <summary>
     /// Marks a session ping: an empty message whose only job is to exist.
@@ -51,7 +51,7 @@ public sealed class ChatService
     /// connect. This makes the nudge explicit rather than a side effect of having a backlog.
     /// </para>
     /// </summary>
-    private const string PingMarker = "AETHERPNG";
+    private const string PingMarker = "XQ7F3KPNG";
 
     /// <summary>
     /// Carries this phone's routing key to one contact, sealed in their session.
@@ -63,7 +63,7 @@ public sealed class ChatService
     /// in clear.
     /// </para>
     /// </summary>
-    private const string CircleMarker = "AETHERCIR";
+    private const string CircleMarker = "XQ7F3KCIR";
 
     /// <summary>
     /// Tells one contact that this phone is carrying traffic for the Circle, and where to reach it.
@@ -74,7 +74,7 @@ public sealed class ChatService
     /// to that phone's owner to carry it.
     /// </para>
     /// </summary>
-    private const string ProxyMarker = "AETHERPXY";
+    private const string ProxyMarker = "XQ7F3KPXY";
 
 
     /// <summary>

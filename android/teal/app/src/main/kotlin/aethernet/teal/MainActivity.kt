@@ -25,7 +25,7 @@ import androidx.core.content.ContextCompat
  * SSAP (SparkLink Service Access Protocol) is structurally identical to GATT (Services →
  * Properties → Descriptors, notify/indicate), so the BLE GATT calls here map 1:1 onto the
  * NearLink SDK's ssaps_* (server) and ssapc_* (client) calls. The canonical Aether SLE UUIDs
- * (61657468-6572-0003-…) match the Windows WinNearLinkBleTransportService and the HarmonyOS
+ * (59a7a8cf-87a8-0003-…) match the Windows WinNearLinkBleTransportService and the HarmonyOS
  * harmonyos/teal/ node, so adopting real NearLink silicon is a radio swap only — UUIDs,
  * routing, and application code are unchanged.
  *
@@ -61,7 +61,7 @@ class MainActivity : AppCompatActivity(), AetherNetSleService.Listener {
         }
 
         log("Aether Teal — NearLink over BLE (SSAP approximation).")
-        log("SLE service: 61657468-6572-0003-0000-000000000000")
+        log("SLE service: 59a7a8cf-87a8-0003-0000-000000000000")
         log("Tap START to advertise.")
     }
 

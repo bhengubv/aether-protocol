@@ -14,7 +14,7 @@ namespace AetherNet.Transport;
 /// </para>
 ///
 /// <para>
-/// The UUID base encodes "aether" (<c>61 65 74 68 65 72</c>) like <see cref="BleGattConstants"/>,
+/// The UUID base is the same random one as <see cref="BleGattConstants"/>,
 /// with type field <c>0003</c> designating the SLE (NearLink) profile. The fourth group selects
 /// the SSAP property: <c>0000</c> service, <c>0001</c> data/write, <c>0002</c> notify. The service
 /// is discriminated from the Aether Blue (BLE) profile by the advertised <em>service</em> UUID —
@@ -29,19 +29,19 @@ namespace AetherNet.Transport;
 public static class SleGattConstants
 {
     /// <summary>Primary Aether SLE (NearLink-over-BLE) service UUID.</summary>
-    public static readonly Guid ServiceUuid = new("61657468-6572-0003-0000-000000000000");
+    public static readonly Guid ServiceUuid = new("59a7a8cf-87a8-0003-0000-000000000000");
 
     /// <summary>
     /// SSAP data property — the central writes fragmented Aether wire-format packets here
     /// (write-without-response for low latency), mirroring an SSAP write request.
     /// </summary>
-    public static readonly Guid DataCharacteristic = new("61657468-6572-0003-0001-000000000000");
+    public static readonly Guid DataCharacteristic = new("59a7a8cf-87a8-0003-0001-000000000000");
 
     /// <summary>
     /// SSAP notify property — the peripheral pushes inbound packets to the central,
     /// mirroring an SSAP notification.
     /// </summary>
-    public static readonly Guid NotifyCharacteristic = new("61657468-6572-0003-0002-000000000000");
+    public static readonly Guid NotifyCharacteristic = new("59a7a8cf-87a8-0003-0002-000000000000");
 
     /// <summary>
     /// Standard Bluetooth SIG Client Characteristic Configuration Descriptor (CCCD).

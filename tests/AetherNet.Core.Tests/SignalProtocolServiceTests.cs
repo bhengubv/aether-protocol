@@ -180,8 +180,10 @@ public class SignalProtocolServiceTests
     }
 
     [Fact]
-    public async Task Encrypt_SetsLocalUhid_AsSender()
+    public async Task Encrypt_NamesNobody_InTheEnvelope()
     {
+        // The envelope goes on the air, and identity is never on the air in clear (PRIVACY_HARDENING_DESIGN T2): who
+        // sent it is the packet's to say, and the receiver opens it by that.
         var alice = NewService();
         var bob = NewService();
 
@@ -190,7 +192,8 @@ public class SignalProtocolServiceTests
         await alice.ProcessPreKeyBundleAsync(bobBundle);
 
         var encrypted = await alice.EncryptAsync(BobUhid, Encoding.UTF8.GetBytes("x"));
-        Assert.Equal(AliceUhid, encrypted.SenderUhid);
+        Assert.Equal(string.Empty, encrypted.SenderUhid);
+        Assert.Equal("x", Encoding.UTF8.GetString(await bob.DecryptAsync(AliceUhid, encrypted)));
     }
 
     [Fact]
@@ -218,7 +221,7 @@ public class SignalProtocolServiceTests
         await alice.ProcessPreKeyBundleAsync(bobBundle);
 
         var encrypted = await alice.EncryptAsync(BobUhid, Encoding.UTF8.GetBytes("hi"));
-        Assert.Equal(AliceUhid, encrypted.SenderUhid);
+        Assert.Equal(string.Empty, encrypted.SenderUhid);   // named by the packet, never by the envelope
         var decrypted = await bob.DecryptAsync(AliceUhid, encrypted);
         Assert.Equal("hi", Encoding.UTF8.GetString(decrypted));
     }

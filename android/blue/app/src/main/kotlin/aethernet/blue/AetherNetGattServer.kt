@@ -14,9 +14,9 @@ import java.util.concurrent.CopyOnWriteArrayList
 
 // ── Aether GATT UUIDs ────────────────────────────────────────────────────────
 // Must match BleGattConstants.cs on the Windows side exactly.
-private val SERVICE_UUID    = UUID.fromString("61657468-6572-0001-0000-000000000000")
-private val TX_CHAR_UUID    = UUID.fromString("61657468-6572-0002-0000-000000000000") // central writes here
-private val RX_CHAR_UUID    = UUID.fromString("61657468-6572-0003-0000-000000000000") // we notify here
+private val SERVICE_UUID    = UUID.fromString("59a7a8cf-87a8-0001-0000-000000000000")
+private val TX_CHAR_UUID    = UUID.fromString("59a7a8cf-87a8-0002-0000-000000000000") // central writes here
+private val RX_CHAR_UUID    = UUID.fromString("59a7a8cf-87a8-0003-0000-000000000000") // we notify here
 private val CCCD_UUID       = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
 private const val TAG = "AetherNetGATT"

@@ -311,7 +311,7 @@ public sealed class WifiTransportService : ITransportService, IDisposable
             announcer.Client.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastInterface, me.GetAddressBytes());
 
             var to = new IPEndPoint(IPAddress.Parse(Group), PortFor(rendezvous + "-say"));
-            var said = Encoding.UTF8.GetBytes($"AETHERWIFI1 {rendezvous} {me} {port}");
+            var said = Encoding.UTF8.GetBytes($"{OnTheAirNames.WifiAnnouncement} {rendezvous} {me} {port}");
 
             while (!stopping.IsCancellationRequested)
             {
@@ -442,7 +442,7 @@ public sealed class WifiTransportService : ITransportService, IDisposable
                 var words = Encoding.UTF8.GetString(heard.Buffer).Split(' ');
 
                 // Ours, and about this meeting. Anything else on the group is somebody else's business.
-                if (words.Length != 4 || words[0] != "AETHERWIFI1") continue;
+                if (words.Length != 4 || words[0] != OnTheAirNames.WifiAnnouncement) continue;
                 if (!string.Equals(words[1], rendezvous, StringComparison.Ordinal)) continue;
                 if (!IPAddress.TryParse(words[2], out var them)) continue;
                 if (!int.TryParse(words[3], out var theirPort)) continue;

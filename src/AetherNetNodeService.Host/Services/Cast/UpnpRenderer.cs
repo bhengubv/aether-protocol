@@ -32,8 +32,10 @@ public static class UpnpRenderer
         "<device>" +
         $"<deviceType>{DeviceType}</deviceType>" +
         $"<friendlyName>{Esc(friendlyName)}</friendlyName>" +
-        "<manufacturer>AetherNet</manufacturer><manufacturerURL>https://github.com/bhengubv/aether-protocol</manufacturerURL>" +
-        "<modelName>Aether</modelName><modelNumber>1</modelNumber>" +
+        // Generic on purpose: a node says nothing on the network about whose software it runs, or a network can pick out
+        // and cut off the people running it.
+        "<manufacturer>Media Renderer</manufacturer>" +
+        "<modelName>Media Renderer</modelName><modelNumber>1</modelNumber>" +
         $"<UDN>uuid:{udn}</UDN>" +
         "<serviceList>" +
         "<service>" +
@@ -77,7 +79,7 @@ public static class UpnpRenderer
         "HTTP/1.1 200 OK\r\n" +
         "CACHE-CONTROL: max-age=1800\r\nEXT:\r\n" +
         $"LOCATION: {location}\r\n" +
-        "SERVER: Aether/1.0 UPnP/1.0 AetherRenderer/1.0\r\n" +
+        "SERVER: Linux/1.0 UPnP/1.0 MediaRenderer/1.0\r\n" +
         $"ST: {searchTarget}\r\nUSN: {usn}\r\n\r\n";
 
     /// <summary>A NOTIFY ssdp:alive so controllers that listen (rather than search) also find us.</summary>
@@ -86,7 +88,7 @@ public static class UpnpRenderer
         $"HOST: {DlnaProtocol.SsdpAddress}:{DlnaProtocol.SsdpPort}\r\n" +
         "CACHE-CONTROL: max-age=1800\r\n" +
         $"LOCATION: {location}\r\nNT: {nt}\r\nNTS: ssdp:alive\r\n" +
-        "SERVER: Aether/1.0 UPnP/1.0 AetherRenderer/1.0\r\n" +
+        "SERVER: Linux/1.0 UPnP/1.0 MediaRenderer/1.0\r\n" +
         $"USN: {usn}\r\n\r\n";
 
     /// <summary>A NOTIFY ssdp:byebye, sent on shutdown so we don't linger in caster lists.</summary>

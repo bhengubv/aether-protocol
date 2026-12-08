@@ -15,12 +15,12 @@ import java.util.concurrent.CopyOnWriteArrayList
 // Must match SleGattConstants.cs on the Windows/.NET side, and the HarmonyOS
 // harmonyos/teal/ node, exactly. NearLink's SSAP protocol is API-analogous to
 // GATT, so we register the SLE service/properties as a GATT service/characteristics.
-//   Service     61657468-6572-0003-0000-000000000000  (aether, type=SLE)
-//   Data  (W)   61657468-6572-0003-0001-000000000000  (central → peripheral, SSAP write)
-//   Notify(N)   61657468-6572-0003-0002-000000000000  (peripheral → central, SSAP notify)
-private val SLE_SERVICE_UUID = UUID.fromString("61657468-6572-0003-0000-000000000000")
-private val SLE_DATA_UUID    = UUID.fromString("61657468-6572-0003-0001-000000000000")
-private val SLE_NOTIFY_UUID  = UUID.fromString("61657468-6572-0003-0002-000000000000")
+//   Service     59a7a8cf-87a8-0003-0000-000000000000  (type=SLE)
+//   Data  (W)   59a7a8cf-87a8-0003-0001-000000000000  (central → peripheral, SSAP write)
+//   Notify(N)   59a7a8cf-87a8-0003-0002-000000000000  (peripheral → central, SSAP notify)
+private val SLE_SERVICE_UUID = UUID.fromString("59a7a8cf-87a8-0003-0000-000000000000")
+private val SLE_DATA_UUID    = UUID.fromString("59a7a8cf-87a8-0003-0001-000000000000")
+private val SLE_NOTIFY_UUID  = UUID.fromString("59a7a8cf-87a8-0003-0002-000000000000")
 private val CCCD_UUID        = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
 
 private const val TAG = "AetherNetSLE"

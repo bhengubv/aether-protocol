@@ -52,7 +52,7 @@ public class CardAuthorshipTests
         var node = new NodeIdentity(new MemoryStore());
 
         var card = await Cards().PublishCardAsync(
-            "home", Encoding.UTF8.GetBytes("{}"), "application/vnd.aether.card+json", node, 1);
+            "home", Encoding.UTF8.GetBytes("{}"), "application/vnd.card+json", node, 1);
 
         Assert.Equal(await node.GetPublicKeyAsync(), card.AuthorPublicKey);
     }
@@ -67,7 +67,7 @@ public class CardAuthorshipTests
         var node = new NodeIdentity(new MemoryStore());
 
         var card = await Cards().PublishCardAsync(
-            "home", Encoding.UTF8.GetBytes("{}"), "application/vnd.aether.card+json", node, 1);
+            "home", Encoding.UTF8.GetBytes("{}"), "application/vnd.card+json", node, 1);
 
         var tag = await node.GetOrMintAsync();
         Assert.True(AetherNetTag.Verify(tag.Value, card.AuthorPublicKey));

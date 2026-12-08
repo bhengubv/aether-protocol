@@ -98,6 +98,9 @@ public sealed class NodeRadioSetup(IAetherNodeClient node, IAetherNetServiceSett
             _ => null,
         };
 
-        return new Mesh.RadioStatus(radio.Name, state, detail, action, Required: false);
+        // Bluetooth is the radio every phone has and every other radio is found over: without it nobody is reached, and
+        // setup does not go on while it is waiting for the phone's permission or switch.
+        var required = radio.Name is "BLE" or "Bluetooth";
+        return new Mesh.RadioStatus(radio.Name, state, detail, action, Required: required);
     }
 }

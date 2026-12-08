@@ -47,7 +47,7 @@ class MainActivity : AppCompatActivity(), AetherNetGattServer.Listener {
         }
 
         log("Aether BLE Node ready.")
-        log("Service UUID: 61657468-6572-0001-0000-000000000000")
+        log("Service UUID: 59a7a8cf-87a8-0001-0000-000000000000")
         log("Tap START to advertise.")
     }
 

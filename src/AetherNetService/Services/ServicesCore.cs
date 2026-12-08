@@ -49,11 +49,10 @@ internal static class ServicesCore
         // stand-in an app holds refuses that by design, and with it chat, calls and the Circle did not start.
         services.AddSingleton(nodeServices.GetRequiredService<AetherNet.Identity.INodeIdentity>());
 
-        Add(services, Path.Combine(dir, "services"));
+        Add(services, Path.Combine(dir, "services"), nodeServices);
 
         // Pairing the person's own devices (IDENTITY_AND_DATA_SOVEREIGNTY.md §3): answered from this list, as every request
-        // is, but run on the node's own messaging, radios and sealed device list. The radio this list holds is a stand-in
-        // that carries nothing, and pairing over it would wait for ever.
+        // is, but run on the node's own messaging, radios and sealed device list.
         services.AddSingleton(nodeServices.GetRequiredService<AetherNetNodeService.Host.Devices.OwnDevices>());
         services.AddSingleton(sp => new AetherNetNodeService.Host.Devices.DevicePairing(
             nodeServices.GetRequiredService<AetherNet.Identity.INodeIdentity>(),
@@ -107,7 +106,7 @@ internal static class ServicesCore
 #endif
     }
 
-    private static void Add(IServiceCollection services, string dataDir)
+    private static void Add(IServiceCollection services, string dataDir, IServiceProvider node)
     {
         Directory.CreateDirectory(dataDir);
 
@@ -134,42 +133,22 @@ internal static class ServicesCore
             new AetherNet.Identity.PetnameRegistry(sp.GetRequiredService<AetherNet.Identity.IPetnameStore>()));
         services.AddSingleton<ContactService>();
         services.AddSingleton<NodeContactSync>();
-        services.AddSingleton<AetherNet.Security.Services.ISignalSessionBlobStore>(sp =>
-            new StoredSignalSessions(sp.GetRequiredService<AetherStore>()));
-        services.AddSingleton<AetherNet.Security.Services.ISignalProtocolService>(sp =>
-            new AetherNet.Security.Services.SignalProtocolService(
-                sp.GetRequiredService<ILogger<AetherNet.Security.Services.SignalProtocolService>>(),
-                sp.GetRequiredService<AetherNet.Security.Services.ISignalSessionBlobStore>()));
-        services.AddSingleton<AetherNet.PreKeys.IPreKeyExchangeService>(sp =>
-            new AetherNet.PreKeys.PreKeyExchangeService(
-                new RadioMeshSender(sp.GetRequiredService<IIdentityService>().AetherTag,
-                    sp.GetRequiredService<IRadioMesh>())));
-        services.AddSingleton<AetherNet.Messaging.IMessageEnvelopeCipher>(sp =>
-            new AetherNet.Messaging.SignalMessageEnvelopeCipher(
-                sp.GetRequiredService<AetherNet.Security.Services.ISignalProtocolService>(),
-                sp.GetService<ILogger<AetherNet.Messaging.SignalMessageEnvelopeCipher>>()));
-        services.AddSingleton<AetherNet.Routing.IMeshSender>(sp =>
-            new RadioMeshSender(sp.GetRequiredService<IIdentityService>().AetherTag,
-                sp.GetRequiredService<IRadioMesh>()));
-        services.AddSingleton<AetherNet.Routing.IRoutingService, OneHopRoutingService>();
-        services.AddSingleton<AetherNet.Routing.IWireAddressResolver>(sp =>
-            new NoMeshWireAddressResolver(sp.GetRequiredService<IIdentityService>()));
-        services.AddSingleton<AetherNet.Dtn.IDtnService>(sp =>
-            new AetherNet.Dtn.DtnService(
-                sp.GetRequiredService<AetherNet.Routing.IMeshSender>(),
-                new AetherNet.Storage.KeyValueDtnBundleStore(
-                    new AetherNet.Storage.FileSystemKeyValueStore(Path.Combine(dataDir, "dtn"))),
-                logger: sp.GetService<ILogger<AetherNet.Dtn.DtnService>>()));
+        // The node's own radio and its one messaging layer: its Signal sessions, pre-key exchange, sender, routing and
+        // inbound pump. Not a second set on a radio that carries nothing, as moved here from the app: that left every
+        // feature but chat text off the air, and two sets on the one radio would each build a session with every contact,
+        // the second breaking the first.
+        services.AddSingleton(node.GetRequiredService<IRadioMesh>());
+        services.AddSingleton(node.GetRequiredService<AetherNet.Security.Services.ISignalProtocolService>());
+        services.AddSingleton(node.GetRequiredService<AetherNet.PreKeys.IPreKeyExchangeService>());
+        services.AddSingleton(node.GetRequiredService<AetherNet.Messaging.IMessageEnvelopeCipher>());
+        services.AddSingleton(node.GetRequiredService<AetherNet.Routing.IMeshSender>());
+        services.AddSingleton(node.GetRequiredService<AetherNet.Routing.IRoutingService>());
+        services.AddSingleton(node.GetRequiredService<AetherNet.Routing.IWireAddressResolver>());
+        services.AddSingleton(node.GetRequiredService<AetherNet.Messaging.MeshInboundDispatcher>());
+        services.AddSingleton(node.GetService<IRadioInventory>() ?? new NullRadioInventory());
+        services.AddSingleton(node.GetRequiredService<AetherNet.Dtn.IDtnService>());
         services.AddSingleton<AetherNet.Messaging.IMessagingService>(sp =>
             new AetherNetNodeService.Client.NodeBackedMessaging(sp.GetRequiredService<IAetherNodeClient>()));
-        services.AddSingleton<AetherNet.Messaging.MeshInboundDispatcher>(sp =>
-            new AetherNet.Messaging.MeshInboundDispatcher(
-                sender: sp.GetRequiredService<AetherNet.Routing.IMeshSender>(),
-                messaging: sp.GetRequiredService<AetherNet.Messaging.IMessagingService>(),
-                routing: sp.GetRequiredService<AetherNet.Routing.IRoutingService>(),
-                resolver: sp.GetRequiredService<AetherNet.Routing.IWireAddressResolver>(),
-                dtn: sp.GetRequiredService<AetherNet.Dtn.IDtnService>(),
-                logger: sp.GetService<ILogger<AetherNet.Messaging.MeshInboundDispatcher>>()));
         services.AddSingleton<AetherNet.Handshake.IHandshakeService>(sp =>
         {
             var caps = new HashSet<string>(
@@ -190,7 +169,7 @@ internal static class ServicesCore
             sp.GetRequiredService<AetherNet.PreKeys.IPreKeyExchangeService>(),
             sp.GetRequiredService<AetherNet.Messaging.IMessagingService>(),
             sp.GetRequiredService<AetherNet.Messaging.MeshInboundDispatcher>(),
-            sp.GetService<IRadioMesh>(),
+            sp.GetService<IRadioMesh>() is { } radio ? new RadioWithoutLinkNudge(radio, node.GetService<RoutingKeyShare>()) : null,
             sp.GetService<AttachmentService>(),
             sp.GetService<CircleDirectory>(),
             sp.GetService<ProxyDirectory>(),
@@ -235,13 +214,8 @@ internal static class ServicesCore
             new AetherNetNodeService.Host.Cast.UpnpRendererService(
                 sp.GetService<AetherNetNodeService.Host.Cast.IMulticastHold>(),
                 sp.GetService<ILogger<AetherNetNodeService.Host.Cast.UpnpRendererService>>()));
-        services.AddSingleton<DtnCarrierService>(sp => new DtnCarrierService(
-            sp.GetRequiredService<AetherNet.Dtn.IDtnService>(),
-            sp.GetRequiredService<AetherNet.Messaging.IMessagingService>(),
-            sp.GetRequiredService<IIdentityService>(),
-            sp.GetService<IRadioMesh>(),
-            sp.GetService<ILogger<DtnCarrierService>>()));
-        services.AddSingleton<IRadioInventory, NullRadioInventory>();
+        // The node's own carrier and store (NodeCore): this list's messaging only passes things to the node.
+        services.AddSingleton(node.GetRequiredService<DtnCarrierService>());
         services.AddSingleton<ProxyDirectory>();
 #if ANDROID
         services.AddSingleton<IAppShareService, AetherNetNodeService.Android.AndroidAppShareService>();
@@ -278,10 +252,11 @@ internal static class ServicesCore
         services.AddAetherBrowser();
         services.AddSingleton<HandedCard.OpenPackaged>(
             _ => async named => await FileSystem.OpenAppPackageFileAsync(named));
-        services.AddSingleton<IRadioMesh, NullRadioMesh>();
         services.AddSingleton<ICircleContacts, StoreCircleContacts>();
         services.AddSingleton<FastRadioService>();
-        services.AddSingleton<CircleDirectory>();
+        // The node's one directory of rotating-address keys: the one its radio reads to address a contact by a rotating
+        // address. Chat learns keys into it; a directory of its own was one the radio never saw.
+        services.AddSingleton(node.GetRequiredService<CircleDirectory>());
     }
 
     // The app's warm-up, step for step. The steps left out are the app's own: handing over the deep link its window had
@@ -310,13 +285,7 @@ internal static class ServicesCore
             var chat = app.GetService<ChatService>();
             if (chat is not null) chat.Trace += m => Say("AetherChat", m);
         });
-        Warm("inbound", () =>
-        {
-            var dispatcher = app.GetService<AetherNet.Messaging.MeshInboundDispatcher>();
-            var radio = app.GetService<IRadioMesh>();
-            if (dispatcher is not null && radio is not null)
-                radio.PacketReceived += bytes => _ = dispatcher.OnBytesAsync(radio.PeerTag, bytes);
-        });
+        // No inbound pump of this list's own: the dispatcher is the node's, and the node already feeds it the radio.
         Warm("negotiation", () =>
         {
             var handshake = app.GetService<AetherNet.Handshake.IHandshakeService>();
@@ -363,7 +332,8 @@ internal static class ServicesCore
             if (rend is null || me is null) return;
             rend.Trace += m => Say("AetherCast", m);
             var model = Microsoft.Maui.Devices.DeviceInfo.Current.Model;
-            var name = string.IsNullOrWhiteSpace(model) ? "Aether" : $"Aether — {model}";
+            // The phone's model, as any phone casts under: not the software's name, which would pick out who runs it.
+            var name = string.IsNullOrWhiteSpace(model) ? "Phone" : model;
             rend.Start(me.AetherTag, name);
         });
         Warm("circle", () => app.GetService<CircleDirectory>());

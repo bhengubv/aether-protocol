@@ -12,8 +12,8 @@ namespace AetherNet.Transport;
 /// </para>
 ///
 /// <para>
-/// The UUID base reuses the Aether NFC Application ID <c>F0 61 65 74 68 65 72 00</c>
-/// (<c>f0616574-6865-7200</c> = "ðaether\0") so the same identity threads through both the
+/// The UUID base reuses the NFC Application ID <c>F0 59 A7 A8 CF 87 A8 00</c> (<see cref="Aid"/>; random, as the
+/// Bluetooth base is: it used to spell "aether") so the same identity threads through both the
 /// real PC/SC NFC reader path (SELECT AID) and this BLE approximation. The trailing 16 bits
 /// select the attribute: <c>0001</c> service, <c>0002</c> write, <c>0003</c> notify.
 /// </para>
@@ -25,21 +25,24 @@ public static class NfcGattConstants
 {
     /// <summary>
     /// Primary Aether White (NFC-over-BLE) GATT service UUID. Built from the Aether NFC AID
-    /// <c>F061657468657200</c> so scanners and the PC/SC path share one identity.
+    /// <c>F059A7A8CF87A800</c> so scanners and the PC/SC path share one identity.
     /// </summary>
-    public static readonly Guid ServiceUuid = new("f0616574-6865-7200-0000-000000000001");
+    /// <summary>The NFC app a node answers as (Android's HCE service, android/white): its ID, in hex.</summary>
+    public const string Aid = "F059A7A8CF87A800";
+
+    public static readonly Guid ServiceUuid = new("f059a7a8-cf87-a800-0000-000000000001");
 
     /// <summary>
     /// Write characteristic — the central writes fragmented NDEF message bytes here
     /// (write-without-response for low latency). Counterpart to NFC's SNEP PUT.
     /// </summary>
-    public static readonly Guid WriteCharacteristic = new("f0616574-6865-7200-0000-000000000002");
+    public static readonly Guid WriteCharacteristic = new("f059a7a8-cf87-a800-0000-000000000002");
 
     /// <summary>
     /// Notify characteristic — the peripheral pushes inbound NDEF message bytes to the central.
     /// Notify-only. Counterpart to NFC's SNEP GET response.
     /// </summary>
-    public static readonly Guid NotifyCharacteristic = new("f0616574-6865-7200-0000-000000000003");
+    public static readonly Guid NotifyCharacteristic = new("f059a7a8-cf87-a800-0000-000000000003");
 
     /// <summary>
     /// Standard Bluetooth SIG Client Characteristic Configuration Descriptor (CCCD).

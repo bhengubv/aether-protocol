@@ -44,8 +44,8 @@
  *
  * ── SSAP service / property UUIDs ─────────────────────────────────────────
  *
- *  Aether SLE Service:   61657468-6572-0003-0000-000000000000
- *  Aether Data Property: 61657468-6572-0003-0001-000000000000
+ *  Aether SLE Service:   59a7a8cf-87a8-0003-0000-000000000000
+ *  Aether Data Property: 59a7a8cf-87a8-0003-0001-000000000000
  *    ('aether\0' prefix + sub-ID 0003 for NearLink layer; mirrors android/blue)
  *
  * ── NOTE on server-side API confidence ────────────────────────────────────
@@ -81,8 +81,8 @@ import { hilog } from '@kit.PerformanceAnalysisKit';
 const TAG: string = 'NearLinkTransportService';
 const DOMAIN: number = 0xf005;
 
-const AETHER_SLE_SERVICE_UUID: string = '61657468-6572-0003-0000-000000000000';
-const AETHER_SLE_DATA_PROPERTY_UUID: string = '61657468-6572-0003-0001-000000000000';
+const AETHER_SLE_SERVICE_UUID: string = '59a7a8cf-87a8-0003-0000-000000000000';
+const AETHER_SLE_DATA_PROPERTY_UUID: string = '59a7a8cf-87a8-0003-0001-000000000000';
 const NEARLINK_PERMISSION: Permissions = 'ohos.permission.ACCESS_NEARLINK';
 
 // ---------------------------------------------------------------------------

@@ -13,7 +13,7 @@ import org.junit.Test
  * APDU summary generation ([AetherNetHceService.parsePacketSummary]).
  * Runs on the JVM — no emulator, no Android framework required.
  *
- * The Aether HCE AID is `F061657468657200` (8 bytes, "aether" ASCII + NUL).
+ * The Aether HCE AID is `F059A7A8CF87A800` (8 bytes, "aether" ASCII + NUL).
  */
 class AetherNetHceServiceTest {
 

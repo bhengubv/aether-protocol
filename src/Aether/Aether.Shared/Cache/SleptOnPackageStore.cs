@@ -23,7 +23,7 @@ namespace AetherNetNodeService.Client;
 public sealed class SleptOnPackageStore : INodePackageStore
 {
     /// <summary>SleptOn's API.</summary>
-    public static readonly Uri DefaultApi = new("https://api.slepton.co.za/");
+    public static readonly Uri DefaultApi = new("https://sleptonapi.thegeeknetwork.co.za/");
 
     /// <summary>The most taken. AetherNetService is tens of megabytes; a download near this is not it.</summary>
     public const long MostBytes = 256L * 1024 * 1024;

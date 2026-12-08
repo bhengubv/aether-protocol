@@ -44,8 +44,8 @@ public sealed class AndroidRadioMesh : RadioMesh
         // advertises the meeting rather than one fixed id for the whole app, so it answers the person
         // whose tag you were handed and nobody else.
         Register(new AndroidBleTransportService("BLE",
-            "61657468-6572-0001-0000-000000000001", "61657468-6572-0003-0000-000000000001",
-            "61657468-6572-0002-0000-000000000001", LocalUhid, logger, routingKey: RoutingKey));
+            "59a7a8cf-87a8-0001-0000-000000000001", "59a7a8cf-87a8-0003-0000-000000000001",
+            "59a7a8cf-87a8-0002-0000-000000000001", LocalUhid, logger, routingKey: RoutingKey));
 
         Register(new AndroidWifiAwareTransportService(() => WireAddress.For(RoutingKey), logger));
         // The second leg. Last in the ladder on purpose: it costs the person data and puts their

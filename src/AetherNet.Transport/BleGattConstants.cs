@@ -5,30 +5,29 @@ namespace AetherNet.Transport;
 /// <summary>
 /// Fixed GATT UUIDs for the Aether mesh BLE transport.
 ///
-/// The UUID base encodes "aether" (ASCII 0x61 0x65 0x74 0x68 0x65 0x72)
-/// in the first six octets, making the service immediately identifiable
-/// in any BLE scanner without a lookup table.
+/// The UUID base is random on purpose. It used to spell "aether" in its first six octets, which told
+/// any BLE scanner whose software a phone runs; a node says nothing about that on the air.
 ///
-///   Service  : 61657468-6572-0001-0000-000000000000  (aether, type=service)
-///   TX char  : 61657468-6572-0002-0000-000000000000  (central → peripheral write)
-///   RX char  : 61657468-6572-0003-0000-000000000000  (peripheral → central notify)
+///   Service  : 59a7a8cf-87a8-0001-0000-000000000000  (type=service)
+///   TX char  : 59a7a8cf-87a8-0002-0000-000000000000  (central → peripheral write)
+///   RX char  : 59a7a8cf-87a8-0003-0000-000000000000  (peripheral → central notify)
 /// </summary>
 public static class BleGattConstants
 {
     /// <summary>Primary Aether mesh GATT service UUID.</summary>
-    public static readonly Guid ServiceUuid = new("61657468-6572-0001-0000-000000000000");
+    public static readonly Guid ServiceUuid = new("59a7a8cf-87a8-0001-0000-000000000000");
 
     /// <summary>
     /// TX characteristic UUID — the central (Windows/desktop) writes
     /// Aether wire-format packets here.  Write-without-response for low latency.
     /// </summary>
-    public static readonly Guid TxCharacteristic = new("61657468-6572-0002-0000-000000000000");
+    public static readonly Guid TxCharacteristic = new("59a7a8cf-87a8-0002-0000-000000000000");
 
     /// <summary>
     /// RX characteristic UUID — the peripheral (phone) notifies the central
     /// with response packets.  Notify-only (no read).
     /// </summary>
-    public static readonly Guid RxCharacteristic = new("61657468-6572-0003-0000-000000000000");
+    public static readonly Guid RxCharacteristic = new("59a7a8cf-87a8-0003-0000-000000000000");
 
     /// <summary>
     /// Standard Bluetooth SIG Client Characteristic Configuration Descriptor (CCCD).

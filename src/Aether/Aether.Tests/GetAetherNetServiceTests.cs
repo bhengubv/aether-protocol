@@ -27,6 +27,16 @@ public sealed class GetAetherNetServiceTests : IDisposable
     private IRenderedComponent<GetAetherNetService> Show(NodeInstallFlow flow) =>
         _ctx.RenderComponent<GetAetherNetService>(p => p.Add(c => c.Flow, flow));
 
+    /// <summary>
+    /// SleptOn's API answers on sleptonapi.thegeeknetwork.co.za (thegeeknetwork's CLAUDE.md, the public API hosts);
+    /// api.slepton.co.za does not resolve (checked 8 December 2026), so a phone asking there never reaches the store.
+    /// </summary>
+    [Fact]
+    public void Aether_asks_SleptOn_where_SleptOn_answers()
+    {
+        Assert.Equal("sleptonapi.thegeeknetwork.co.za", SleptOnPackageStore.DefaultApi.Host);
+    }
+
     [Fact]
     public async Task It_asks_for_AetherNetService_and_says_where_from_and_how_big()
     {

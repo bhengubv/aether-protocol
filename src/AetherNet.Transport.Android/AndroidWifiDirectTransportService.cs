@@ -31,7 +31,7 @@ public sealed class AndroidWifiDirectTransportService
     bool AetherNet.Mesh.IWifiDirectGroup.IsSupported => IsAvailable;
 
     private const int TcpPort = 8888;
-    private const string ServiceInstance = "aethernet";
+    private const string ServiceInstance = AetherNet.Transport.OnTheAirNames.WifiDirectInstance;
     private const string ServiceType = "_aethernet._tcp";
 
     private readonly Context _context;

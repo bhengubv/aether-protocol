@@ -37,14 +37,14 @@ public static class HelpAdvert
     /// <summary>What a standard (legacy) advert holds.</summary>
     public const int LegacyAdvertBytes = 31;
 
-    /// <summary>AetherNet's service ID for a help message — the "aether" base, like the mesh's own GATT ids.</summary>
-    public static readonly Guid ServiceUuid = new("61657468-6572-0010-0000-000000000000");
+    /// <summary>AetherNet's service ID for a help message — the mesh's own random GATT base.</summary>
+    public static readonly Guid ServiceUuid = new("59a7a8cf-87a8-0010-0000-000000000000");
 
     /// <summary>
     /// The second ID, for the rest of a message sent in two halves. A different ID because a reading holds one lot of
     /// data per ID, so the two halves would otherwise overwrite each other.
     /// </summary>
-    public static readonly Guid ServiceUuidRest = new("61657468-6572-0010-0001-000000000000");
+    public static readonly Guid ServiceUuidRest = new("59a7a8cf-87a8-0010-0001-000000000000");
 
     /// <summary>How much of the message goes in the advert when it is sent in two halves. The rest follows.</summary>
     public const int FirstHalf = 10;

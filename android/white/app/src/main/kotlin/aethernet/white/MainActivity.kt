@@ -12,7 +12,7 @@ import androidx.appcompat.app.AppCompatActivity
  * The HCE service ([AetherNetHceService]) handles all NFC interactions automatically.
  * This activity just shows status and packet summaries.
  *
- * AID: F061657468657200  (0xF0 prefix + "aether" ASCII + NUL)
+ * AID: F059A7A8CF87A800  (0xF0 prefix + six random bytes + NUL)
  * When another NFC device selects this AID, the service echoes Aether packets back.
  */
 class MainActivity : AppCompatActivity(), AetherNetHceService.Listener {
@@ -28,7 +28,7 @@ class MainActivity : AppCompatActivity(), AetherNetHceService.Listener {
 
         val nfcAvailable = NfcAdapter.getDefaultAdapter(this) != null
         log("Aether White ready.")
-        log("AID: F061657468657200")
+        log("AID: F059A7A8CF87A800")
         if (nfcAvailable) {
             log("NFC hardware detected.")
             log("Hold an NFC device or reader close to receive packets.")
@@ -68,7 +68,7 @@ class MainActivity : AppCompatActivity(), AetherNetHceService.Listener {
             setPadding(0, 0, 0, 4)
         })
         root.addView(TextView(this).apply {
-            text = "NFC HCE node  •  AID: F061657468657200"
+            text = "NFC HCE node  •  AID: F059A7A8CF87A800"
             textSize = 13f
             setPadding(0, 0, 0, 16)
         })

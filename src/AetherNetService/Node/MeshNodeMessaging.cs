@@ -5,6 +5,7 @@ using AetherNetNodeService;
 using AetherNetNodeService.Host;
 using AetherNet.Messaging;
 using AetherNet.Messaging.Models;
+using AetherNetNodeService.Host.Data;
 using Microsoft.Extensions.Logging;
 
 namespace AetherNetService;
@@ -34,14 +35,19 @@ internal sealed class MeshNodeMessaging : INodeMessaging, IDisposable
     private readonly Dictionary<string, List<Held>> _held = new(StringComparer.Ordinal);
     private readonly object _gate = new();
     private readonly SemaphoreSlim _flushGate = new(1, 1);
+    private readonly string? _heldPath;
+    private readonly SealedFiles? _sealed;
 
     public MeshNodeMessaging(IMessagingService messaging, MeshSessionKeeper sessions, IRadioMesh radio,
-        ILogger<MeshNodeMessaging>? log = null)
+        ILogger<MeshNodeMessaging>? log = null, string? heldPath = null, SealedFiles? files = null)
     {
         _messaging = messaging ?? throw new ArgumentNullException(nameof(messaging));
         _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
         _radio = radio ?? throw new ArgumentNullException(nameof(radio));
         _log = log;
+        _heldPath = heldPath;
+        _sealed = files;
+        LoadHeld();
 
         _messaging.MessageReceived += OnReceived;
         _messaging.DeliveryConfirmed += OnDeliveryConfirmed;
@@ -81,6 +87,7 @@ internal sealed class MeshNodeMessaging : INodeMessaging, IDisposable
             again = index >= 0;
             if (again) list[index] = new Held(bytes, messageId);
             else list.Add(new Held(bytes, messageId));
+            SaveHeld();
         }
 
         if (!again) _log?.LogInformation("Holding message {Id} for {Peer} until there is a session and a path", messageId, peer);
@@ -135,6 +142,7 @@ internal sealed class MeshNodeMessaging : INodeMessaging, IDisposable
                 {
                     // By its id: an app's retry may have put a newer copy in its place since the flush began.
                     _held[peer].RemoveAll(h => h.Id == held.Id);
+                    SaveHeld();
                 }
 
                 _log?.LogInformation("Sent held message {Id} to {Peer}", held.Id, peer);
@@ -192,6 +200,44 @@ internal sealed class MeshNodeMessaging : INodeMessaging, IDisposable
         _messaging.DeliveryConfirmed -= OnDeliveryConfirmed;
         _sessions.SessionEstablished -= OnReachable;
         _radio.PeerLinked -= OnReachable;
+    }
+
+    // A message the node took is the node's to deliver: held across a restart (an update, the phone restarting, the system
+    // stopping the service), not only for as long as this process lives. Sealed where the device's lock gives a key,
+    // since what is held is still the app's plaintext.
+    private void LoadHeld()
+    {
+        if (_heldPath is null) return;
+        try
+        {
+            var text = _sealed is null ? (File.Exists(_heldPath) ? File.ReadAllText(_heldPath) : null) : _sealed.ReadText(_heldPath);
+            if (text is null) return;
+            var held = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, List<Held>>>(text);
+            if (held is null) return;
+            foreach (var (peer, list) in held) _held[peer] = list;
+            _log?.LogInformation("Holding {Count} messages from before the restart", held.Values.Sum(l => l.Count));
+        }
+        catch (Exception ex)
+        {
+            _log?.LogWarning(ex, "Could not read the messages held before the restart");
+        }
+    }
+
+    // Under _gate, so what is written is the held list as it stands.
+    private void SaveHeld()
+    {
+        if (_heldPath is null) return;
+        try
+        {
+            var text = System.Text.Json.JsonSerializer.Serialize(
+                _held.Where(p => p.Value.Count > 0).ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal));
+            if (_sealed is null) File.WriteAllText(_heldPath, text);
+            else _sealed.WriteText(_heldPath, text);
+        }
+        catch (Exception ex)
+        {
+            _log?.LogWarning(ex, "Could not keep the held messages on the device; they are held for this run only");
+        }
     }
 
     private sealed record Held(byte[] Payload, Guid Id);
