@@ -210,4 +210,41 @@ public class CallMediaCipherTests
 
         Assert.Null(answerer.Open(new byte[] { 1, 2, 3 }));
     }
+
+    // ── Many threads, one call ────────────────────────────────────────────────
+
+    /// <summary>
+    /// A call seals from more than one thread at once: the app's camera reaches the service on binder threads,
+    /// the microphone has its own, and the radios deliver on theirs. The counter is every frame's nonce, and one
+    /// handed out twice is the same key and nonce on two frames, the one thing AES-GCM cannot survive. Sharing the
+    /// cipher between threads also killed AetherNetService outright on Android: two at once freed the same native
+    /// buffer twice, mid video call (AngelDust, 2026-12-09).
+    /// </summary>
+    [Fact]
+    public void Frames_sealed_from_many_threads_at_once_never_share_a_nonce_and_all_open()
+    {
+        var (caller, answerer) = APair();
+        const int threads = 8, each = 5_000;
+        var sealedBy = new byte[threads][][];
+        using var start = new Barrier(threads);
+
+        var workers = Enumerable.Range(0, threads).Select(t => new Thread(() =>
+        {
+            var mine = new byte[each][];
+            start.SignalAndWait();
+            for (var i = 0; i < each; i++) mine[i] = caller.Seal(new[] { (byte)t, (byte)i });
+            sealedBy[t] = mine;
+        })).ToList();
+        workers.ForEach(w => w.Start());
+        workers.ForEach(w => w.Join());
+
+        var all = sealedBy.SelectMany(f => f).ToList();
+        static uint CounterOf(byte[] f) => System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(f);
+        var distinct = all.Select(CounterOf).Distinct().Count();
+        Assert.True(distinct == all.Count, $"{all.Count - distinct} of {all.Count} frames reused a nonce");
+
+        // And every one opens, heard in the order it was sealed.
+        foreach (var frame in all.OrderBy(CounterOf))
+            Assert.NotNull(answerer.Open(frame));
+    }
 }

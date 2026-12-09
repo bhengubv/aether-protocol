@@ -66,6 +66,15 @@ public sealed class CallMediaCipher : IDisposable
 
     private readonly AesGcm _send;
     private readonly AesGcm _receive;
+
+    // A call seals and opens on more than one thread at once: the app's camera reaches the service on binder
+    // threads, the microphone has its own, and the radios deliver on theirs. An AesGcm is not safe to share between
+    // threads (on Android two at once freed the same native buffer twice and killed AetherNetService mid video
+    // call, AngelDust, 2026-12-09), and the counter is every frame's nonce, which must never be handed out twice
+    // (unguarded, 3,122 of 40,000 frames sealed from eight threads reused one). One gate per direction: sealing and
+    // opening use different ciphers, so neither waits on the other.
+    private readonly object _sealing = new();
+    private readonly object _opening = new();
     private uint _counter;
     private long _highestSeen = -1;
     private bool _disposed;
@@ -183,21 +192,24 @@ public sealed class CallMediaCipher : IDisposable
     /// </summary>
     public byte[] Seal(ReadOnlySpan<byte> frame)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-
-        var counter = _counter++;
         var output = new byte[CounterBytes + frame.Length + TagBytes];
-        BinaryPrimitives.WriteUInt32LittleEndian(output.AsSpan(0, CounterBytes), counter);
-
         Span<byte> nonce = stackalloc byte[NonceBytes];
-        BinaryPrimitives.WriteUInt32LittleEndian(nonce[..CounterBytes], counter);
 
-        // The counter is authenticated as associated data as well as being the nonce, so it cannot be
-        // rewritten in flight to make one frame masquerade as another.
-        _send.Encrypt(nonce, frame,
-            output.AsSpan(CounterBytes, frame.Length),
-            output.AsSpan(CounterBytes + frame.Length, TagBytes),
-            output.AsSpan(0, CounterBytes));
+        lock (_sealing)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+
+            var counter = _counter++;
+            BinaryPrimitives.WriteUInt32LittleEndian(output.AsSpan(0, CounterBytes), counter);
+            BinaryPrimitives.WriteUInt32LittleEndian(nonce[..CounterBytes], counter);
+
+            // The counter is authenticated as associated data as well as being the nonce, so it cannot be
+            // rewritten in flight to make one frame masquerade as another.
+            _send.Encrypt(nonce, frame,
+                output.AsSpan(CounterBytes, frame.Length),
+                output.AsSpan(CounterBytes + frame.Length, TagBytes),
+                output.AsSpan(0, CounterBytes));
+        }
 
         return output;
     }
@@ -213,33 +225,36 @@ public sealed class CallMediaCipher : IDisposable
     /// </summary>
     public byte[]? Open(ReadOnlySpan<byte> sealedFrame)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (sealedFrame.Length < CounterBytes + TagBytes) return null;
-
-        var counter = BinaryPrimitives.ReadUInt32LittleEndian(sealedFrame[..CounterBytes]);
-        if (!IsFresh(counter)) return null;
-
-        var bodyLength = sealedFrame.Length - CounterBytes - TagBytes;
-        var plaintext = new byte[bodyLength];
-
         Span<byte> nonce = stackalloc byte[NonceBytes];
-        BinaryPrimitives.WriteUInt32LittleEndian(nonce[..CounterBytes], counter);
 
-        try
+        lock (_opening)
         {
-            _receive.Decrypt(nonce,
-                sealedFrame.Slice(CounterBytes, bodyLength),
-                sealedFrame[(CounterBytes + bodyLength)..],
-                plaintext,
-                sealedFrame[..CounterBytes]);
-        }
-        catch (CryptographicException)
-        {
-            return null;
-        }
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (sealedFrame.Length < CounterBytes + TagBytes) return null;
 
-        if (counter > _highestSeen) _highestSeen = counter;
-        return plaintext;
+            var counter = BinaryPrimitives.ReadUInt32LittleEndian(sealedFrame[..CounterBytes]);
+            if (!IsFresh(counter)) return null;
+
+            var bodyLength = sealedFrame.Length - CounterBytes - TagBytes;
+            var plaintext = new byte[bodyLength];
+            BinaryPrimitives.WriteUInt32LittleEndian(nonce[..CounterBytes], counter);
+
+            try
+            {
+                _receive.Decrypt(nonce,
+                    sealedFrame.Slice(CounterBytes, bodyLength),
+                    sealedFrame[(CounterBytes + bodyLength)..],
+                    plaintext,
+                    sealedFrame[..CounterBytes]);
+            }
+            catch (CryptographicException)
+            {
+                return null;
+            }
+
+            if (counter > _highestSeen) _highestSeen = counter;
+            return plaintext;
+        }
     }
 
     /// <summary>
@@ -259,9 +274,14 @@ public sealed class CallMediaCipher : IDisposable
 
     public void Dispose()
     {
-        if (_disposed) return;
-        _disposed = true;
-        _send.Dispose();
-        _receive.Dispose();
+        // Waits out a frame being sealed or opened right now: freeing a cipher under it is the same crash.
+        lock (_sealing)
+        lock (_opening)
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _send.Dispose();
+            _receive.Dispose();
+        }
     }
 }
