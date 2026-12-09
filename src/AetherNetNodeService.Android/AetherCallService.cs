@@ -69,7 +69,22 @@ public sealed class AetherCallService : Service
 
     public override StartCommandResult OnStartCommand(Intent? intent, StartCommandFlags flags, int startId)
     {
-        StartForeground(NotificationId, BuildNotification());
+        var notification = BuildNotification();
+        try
+        {
+            StartForeground(NotificationId, notification);
+        }
+        catch (Java.Lang.SecurityException ex)
+        {
+            // From Android 14 the microphone kind needs an app on screen behind it, and AetherNetService never is one:
+            // Aether lends it that right by binding with IncludeCapabilities. If the phone refuses anyway, keep the call
+            // and lose only the microphone off-screen, never the node. Uncaught, this refusal crashed AetherNetService
+            // twice the moment a video call was answered, and the call died with it (PixieDust, 2026-12-09).
+            global::Android.Util.Log.Warn(
+                "AetherNetService",
+                $"the phone would not let the call hold the microphone, so it holds only the link: {ex.Message}");
+            StartForeground(NotificationId, notification, global::Android.Content.PM.ForegroundService.TypeConnectedDevice);
+        }
 
         // Deliberately NOT sticky. If Android kills this, the call is already gone — the far end has
         // no idea, the audio is dead, and restarting an empty service would leave a notification

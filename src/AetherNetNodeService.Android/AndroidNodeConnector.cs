@@ -114,11 +114,15 @@ public sealed class AndroidNodeConnector : INodeConnector
     // Where the platform allows it (API 29+), the connection is delivered on a background thread. On the
     // default main-thread delivery, a caller that blocks the main thread waiting for the connection waits
     // forever: the connection it is waiting for can only arrive on the thread it is blocking.
+    //
+    // IncludeCapabilities (also API 29+) lends AetherNetService this app's on-screen rights while this app is on
+    // screen. The node never is the app on screen, and from Android 14 it may not hold the microphone for a call
+    // without them; Android lends them only to a binding that asks.
     private bool BindService(Connection connection)
     {
         if (OperatingSystem.IsAndroidVersionAtLeast(29))
         {
-            return _context.BindService(BindIntent(), Bind.AutoCreate, ConnectionCallbacks.Value, connection);
+            return _context.BindService(BindIntent(), Bind.AutoCreate | Bind.IncludeCapabilities, ConnectionCallbacks.Value, connection);
         }
 
         return _context.BindService(BindIntent(), connection, Bind.AutoCreate);

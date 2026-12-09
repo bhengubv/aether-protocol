@@ -150,6 +150,13 @@ public sealed class AndroidServiceCall : IServiceCall, INodeConnector
 
     private static Intent BindIntent() => new Intent(BindAction).SetPackage(ServicePackage);
 
+    // Aether is the app on screen; AetherNetService never is. From Android 14 the service may hold the microphone for a
+    // call only with the on-screen rights of the app bound to it, and Android lends them only to a binding that asks
+    // (API 29+). Without this the phone refused the call's microphone the moment a video call was answered, and the
+    // service crashed with it (PixieDust, 2026-12-09).
+    private static Bind BindFlags() =>
+        OperatingSystem.IsAndroidVersionAtLeast(29) ? Bind.AutoCreate | Bind.IncludeCapabilities : Bind.AutoCreate;
+
     private async Task<IBinder> BindAsync(CancellationToken cancellationToken)
     {
         if (_service is { IsBinderAlive: true } bound) return bound;
@@ -168,7 +175,7 @@ public sealed class AndroidServiceCall : IServiceCall, INodeConnector
             }
 
             var connection = new Connection(this);
-            if (!global::Android.App.Application.Context.BindService(BindIntent(), connection, Bind.AutoCreate))
+            if (!global::Android.App.Application.Context.BindService(BindIntent(), connection, BindFlags()))
                 throw new AetherNetNodeService.AetherNodeException(AetherNetNodeService.AetherNodeErrorCode.NodeUnavailable, "AetherNetService is not installed");
             _connection = connection;
 
