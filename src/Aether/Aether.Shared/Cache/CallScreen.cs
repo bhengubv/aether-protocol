@@ -52,6 +52,9 @@ public sealed class CallScreen
         _service.Told += OnTold;
         _service.Connected += () => _ = MeetAsync();
         _video.CaptureChanged += changed => _ = ReportAsync();
+        // The camera can arrive after the service was reached (the page attaches it on its first render): say so then,
+        // or the service keeps "no camera" and the chat never offers a video call.
+        _video.PresenceChanged += () => _ = ReportAsync();
 
         // Raised on the encoder's thread, which must not wait: the frame goes, and the encoder carries on.
         _video.FrameEncoded += frame => _ = SendAsync(NodeOp.AppVideoFrame, new { encodedFrame = frame });

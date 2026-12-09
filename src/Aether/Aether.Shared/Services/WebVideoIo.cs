@@ -107,7 +107,12 @@ public sealed class WebVideoIo : IVideoIo, IAsyncDisposable
             _module = null;
             _caps = null;
         }
+
+        PresenceChanged?.Invoke();
     }
+
+    /// <inheritdoc />
+    public event Action? PresenceChanged;
 
     /// <summary>Guards the handful of fields that more than one thread touches.</summary>
     private readonly object _fields = new();
@@ -204,14 +209,22 @@ public sealed class WebVideoIo : IVideoIo, IAsyncDisposable
     {
         if (_caps is { } known) return known;
         if (await ModuleAsync().ConfigureAwait(false) is null)
-            return _caps = new Capabilities(false, false, false, false, false, 0);
+            return Known(new Capabilities(false, false, false, false, false, 0));
 
         Capabilities? found = null;
         await OnPageAsync(async m =>
             found = await m.InvokeAsync<Capabilities>("capabilities").ConfigureAwait(false))
             .ConfigureAwait(false);
 
-        return _caps = found ?? new Capabilities(false, false, false, false, false, 0);
+        return Known(found ?? new Capabilities(false, false, false, false, false, 0));
+    }
+
+    // What the page can do is known now, and with it whether there is a camera worth offering.
+    private Capabilities Known(Capabilities caps)
+    {
+        _caps = caps;
+        PresenceChanged?.Invoke();
+        return caps;
     }
 
     /// <inheritdoc />
