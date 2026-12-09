@@ -110,6 +110,8 @@ internal static class NodeCore
             sp.GetRequiredService<CircleDirectory>(),
             sp.GetRequiredService<ISignalProtocolService>(),
             sp.GetRequiredService<IRadioMesh>(),
+            sp.GetRequiredService<IMessagingService>(),
+            sp.GetRequiredService<ISignalSessionBlobStore>(),
             sp.GetService<ILogger<RoutingKeyShare>>()));
 
         // Secure sessions: this node's pre-key bundle, asking a peer for theirs, building and repairing the session.
@@ -227,7 +229,6 @@ internal static class NodeCore
         // Aether's list is up its handler takes this one's place and does the same.
         var keys = provider.GetRequiredService<RoutingKeyShare>();
         dispatcher.Register(AetherNet.Protocol.PacketType.EridAnnounce, (packet, ct) => keys.ReceiveAsync(packet, ct));
-        sessions.SessionEstablished += peer => _ = keys.ShareAsync(peer);
 
         // Publish this node's bundle now, so a peer's first request can be answered.
         _ = Task.Run(async () =>

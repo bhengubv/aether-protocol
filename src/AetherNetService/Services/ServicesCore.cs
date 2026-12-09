@@ -257,6 +257,7 @@ internal static class ServicesCore
         // The node's one directory of rotating-address keys: the one its radio reads to address a contact by a rotating
         // address. Chat learns keys into it; a directory of its own was one the radio never saw.
         services.AddSingleton(node.GetRequiredService<CircleDirectory>());
+        services.AddSingleton(node.GetRequiredService<RoutingKeyShare>());
     }
 
     // The app's warm-up, step for step. The steps left out are the app's own: handing over the deep link its window had
@@ -284,6 +285,13 @@ internal static class ServicesCore
         {
             var chat = app.GetService<ChatService>();
             if (chat is not null) chat.Trace += m => Say("AetherChat", m);
+
+            // Chat took the key handovers that arrive for itself as it started; they are the node's (RoutingKeyShare),
+            // which answers with this phone's own key before it learns theirs and never takes a handover it cannot open
+            // for a broken session.
+            if (app.GetService<RoutingKeyShare>() is { } keys
+                && app.GetService<AetherNet.Messaging.MeshInboundDispatcher>() is { } dispatcher)
+                dispatcher.Register(AetherNet.Protocol.PacketType.EridAnnounce, (packet, ct) => keys.ReceiveAsync(packet, ct));
         });
         // No inbound pump of this list's own: the dispatcher is the node's, and the node already feeds it the radio.
         Warm("negotiation", () =>

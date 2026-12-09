@@ -9,8 +9,9 @@ namespace AetherNetService;
 /// sessions cross, and what was sealed on the one replaced does not open. A session is started where there is something
 /// to send, by the node and by chat alike.
 /// <para>
-/// Chat's own handover of the rotating-address key goes through the node's (<see cref="RoutingKeyShare"/>): two of them
-/// on one device, each keeping its own list of who has it, put the key, and both tags, on the air twice.
+/// Chat's own handover of the rotating-address key goes nowhere: the node's (<see cref="RoutingKeyShare"/>) is the one
+/// handover on the device, made once the other phone can open it. Chat's went as soon as a session was built, before
+/// the other phone had one, and was lost.
 /// </para>
 /// </summary>
 internal sealed class RadioWithoutLinkNudge(IRadioMesh inner, RoutingKeyShare? keys = null) : IRadioMesh
@@ -64,10 +65,6 @@ internal sealed class RadioWithoutLinkNudge(IRadioMesh inner, RoutingKeyShare? k
         return keys is not null && RoutingKeyShare.IsHandover(packetBytes, out peer);
     }
 
-    private async Task<bool> HandOverAsync(string peer)
-    {
-        await keys!.ShareAsync(peer).ConfigureAwait(false);
-        return true;
-    }
+    private static Task<bool> HandOverAsync(string peer) => Task.FromResult(true);   // the node's handover is the one
     public void Stop() => inner.Stop();
 }

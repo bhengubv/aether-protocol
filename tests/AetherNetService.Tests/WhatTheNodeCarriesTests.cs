@@ -116,7 +116,7 @@ public class WhatTheNodeCarriesTests
             $"b met the phone that had met a, and never got a's message (a's node said \"{sent.Detail}\"; " +
             $"when a and c parted, a kept {keptByA} and c held {heldByC}). c's log: " +
             string.Join(" | ", c.Said.Where(l => l.Contains("DTN") || l.Contains("ropped") || l.Contains("handler")).TakeLast(8)) +
-            " a's log: " + string.Join(" | ", a.Said.Where(l => l.Contains("DTN") || l.Contains("bundle")).TakeLast(8)));
+            " a's log: " + string.Join(" | ", a.Said.Where(l => l.Contains("DTN") || l.Contains("bundle") || l.Contains("radio") || l.Contains("kept back") || l.Contains("Holding") || l.Contains("routing key")).TakeLast(10)));
     }
 
     [Fact]
