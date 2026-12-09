@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 
+using AetherNetNodeService.Host.Tests.Fakes;
 using Xunit;
 
 namespace AetherNetNodeService.Host.Tests;
@@ -108,5 +109,44 @@ public class AppVideoIoTests
 
         await camera.ReleaseAsync(group);
         Assert.Equal(1, stops);
+    }
+    /// <summary>
+    /// AngelDust and PixieDust, 9 December: Aether said it had a camera after first saying it had none, and nothing in the
+    /// service changed for anyone showing calls, so the chat kept "no camera" and never offered a video call.
+    /// </summary>
+    [Fact]
+    public void The_app_saying_it_now_has_a_camera_reaches_whoever_shows_calls()
+    {
+        var camera = new AppVideoIo();
+        var calls = new CallService(new FakeIdentity(), new FakeSignalProtocol(), new HeardAudio(), camera,
+            radio: new FakeRadioMesh(new FakeIdentity().AetherTag));
+        var told = 0;
+        calls.Changed += () => told++;
+
+        camera.Report(true, null, 0, 1, 0, 0, 1280, 720);
+
+        Assert.True(calls.HasCamera, "the service does not hold the camera the app reported");
+        Assert.True(told > 0, "the app's camera arrived and nobody showing calls was told");
+    }
+
+    private sealed class HeardAudio : IAudioIo
+    {
+        public bool IsPresent => true;
+        public bool IsAvailable => true;
+        public string? UnavailableReason => null;
+        public bool IsRunning => false;
+        public bool SpeakerphoneOn { get; set; }
+        public bool CanSwitchSpeaker => true;
+
+        public event Action<short[]>? FrameCaptured;
+
+        public void StartRinging(string callerTag) { }
+        public void StopRinging() { }
+        public void HoldCall(string? peerTag) { }
+        public void ReleaseCall() { }
+        public Task<bool> EnsurePermissionAsync() => Task.FromResult(true);
+        public Task<bool> StartAsync(int s, int f, CancellationToken ct = default) => Task.FromResult(true);
+        public void Play(short[] pcm) { }
+        public Task StopAsync() { _ = FrameCaptured; return Task.CompletedTask; }
     }
 }

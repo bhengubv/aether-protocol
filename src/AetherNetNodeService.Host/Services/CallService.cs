@@ -113,6 +113,8 @@ public sealed class CallService : IDisposable
         // The device is the only thing that knows whether a camera is genuinely running, and it stops
         // by itself more often than anything expected it to.
         if (_video is not null) _video.CaptureChanged += OnCaptureChanged;
+        // The app's camera can arrive after a screen first read the call: whoever shows calls hears of it.
+        if (_video is not null) _video.PresenceChanged += Raise;
         _fastRadio = fastRadio;
         _radio = radio;
         _log = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<CallService>();
@@ -1515,6 +1517,7 @@ public sealed class CallService : IDisposable
         _disposed = true;
         if (_radio is not null) _radio.PacketReceived -= OnPacket;
         if (_video is not null) _video.CaptureChanged -= OnCaptureChanged;
+        if (_video is not null) _video.PresenceChanged -= Raise;
         _audio.FrameCaptured -= OnMicrophoneFrame;
         _codec?.Dispose();
     }

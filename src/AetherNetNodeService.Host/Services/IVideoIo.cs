@@ -138,6 +138,12 @@ public interface IVideoIo
     /// </remarks>
     event Action<CaptureState>? CaptureChanged;
 
+    /// <summary>
+    /// Whether there is a camera changed (the app said it has one now, or no longer, or why not). Whoever shows calls is
+    /// told, or it keeps what it read first, which on a fast start is "no camera" and hides "Video call".
+    /// </summary>
+    event Action? PresenceChanged { add { } remove { } }
+
     /// <summary>Shorthand for <see cref="CaptureState.Capturing"/>.</summary>
     bool IsRunning { get; }
 

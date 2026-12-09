@@ -45,6 +45,9 @@ public sealed class AppVideoIo : IVideoIo
     public bool IsPresent { get; private set; }
 
     /// <inheritdoc />
+    public event Action? PresenceChanged;
+
+    /// <inheritdoc />
     public string? UnavailableReason { get; private set; } = "the app has not said yet whether it has a camera";
 
     /// <inheritdoc />
@@ -117,13 +120,17 @@ public sealed class AppVideoIo : IVideoIo
         bool isPresent, string? unavailableReason, int capture, int maxConcurrentStreams, int bitrateBps,
         int captureRotation, int captureWidth, int captureHeight)
     {
+        var reason = isPresent ? null : unavailableReason;
+        var presenceChanged = IsPresent != isPresent || !string.Equals(UnavailableReason, reason, StringComparison.Ordinal);
         IsPresent = isPresent;
-        UnavailableReason = isPresent ? null : unavailableReason;
+        UnavailableReason = reason;
         MaxConcurrentStreams = maxConcurrentStreams;
         BitrateBps = bitrateBps;
         CaptureRotation = captureRotation;
         CaptureWidth = captureWidth;
         CaptureHeight = captureHeight;
+
+        if (presenceChanged) PresenceChanged?.Invoke();
 
         var state = Enum.IsDefined(typeof(CaptureState), capture) ? (CaptureState)capture : CaptureState.Idle;
         if (state == _capture)
