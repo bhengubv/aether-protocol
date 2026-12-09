@@ -87,7 +87,7 @@ public class NothingOnTheAirNamesUsTests
         var heard = b.Service<ChatService>();
         await a.Service<ChatService>().SendAsync(b.Tag, "hello");
         Assert.True(await Wait.UntilAsync(() => heard.Conversation(a.Tag).Any(m => !m.Mine && m.Body == "hello")),
-            "the message never arrived");
+            "the message never arrived. a's log: " + Said(a) + " b's log: " + Said(b));
 
         var photo = new byte[16 * 1024];
         Random.Shared.NextBytes(photo);
@@ -112,6 +112,12 @@ public class NothingOnTheAirNamesUsTests
         Assert.True(named.Count == 0,
             $"{named.Count} things on the air spell our name:\n  " + string.Join("\n  ", named.Take(15)));
     }
+
+    // What a phone's node said about sessions, messages and the radio, for a failure to say where a message stopped.
+    private static string Said(Phone phone) => string.Join(" | ", phone.Said
+        .Where(l => l.Contains("Messaging") || l.Contains("ession") || l.Contains("radio") || l.Contains("Holding")
+            || l.Contains("decrypt") || l.Contains("kept") || l.Contains("routing key") || l.Contains("bundle"))
+        .TakeLast(12));
 
     // The bytes around where a name was found, so a failure says what carried it.
     private static string Around(string text, string name)
