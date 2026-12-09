@@ -428,18 +428,28 @@ public sealed class CallService : IDisposable
     /// </summary>
     public async Task HangUpAsync(HangupReason reason = HangupReason.Normal, CancellationToken cancellationToken = default)
     {
-        if (Current is not { } session) return;
+        if (Current is not { } session)
+        {
+            _log.LogInformation("hang up ({Reason}) with no call to end", reason);
+            return;
+        }
+
+        // Each step is written, so a call that will not end says where it stopped.
+        _log.LogInformation("hang up ({Reason}): ending a {State} call", reason, session.State);
 
         // Silence first: stop the microphone and drop whatever is still queued for it.
         StopRinging();
         _audio.StopRinging();
         try { await _audio.StopAsync().ConfigureAwait(false); } catch { }
         _outgoing?.Writer.TryComplete();
+        _log.LogInformation("hang up: the microphone is off");
 
         try { await Voice().HangupAsync(session.Id, reason, cancellationToken).ConfigureAwait(false); }
         catch (Exception ex) { _log.LogDebug(ex, "hangup"); }
+        _log.LogInformation("hang up: the other phone has been told");
 
         await EndAsync().ConfigureAwait(false);
+        _log.LogInformation("hang up: the call is over");
     }
 
     /// <summary>

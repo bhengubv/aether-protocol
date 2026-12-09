@@ -96,11 +96,68 @@ public sealed class AndroidServiceCall : IServiceCall, INodeConnector
 
     public async Task<byte[]> CallAsync(int code, byte[]? args = null, CancellationToken cancellationToken = default)
     {
-        var service = await BindAsync(cancellationToken).ConfigureAwait(false);
-        return await Task.Run(() => Transact(service, code, data =>
+        var op = (AetherNetNodeService.Ipc.NodeOp)code;
+        var asked = global::System.Environment.TickCount64;
+        var others = Interlocked.Increment(ref _inFlight) - 1;
+        try
         {
-            if (args is not null) data.WriteByteArray(args);
-        }), cancellationToken).ConfigureAwait(false);
+            if (op != AetherNetNodeService.Ipc.NodeOp.AppVideoFrame)
+                global::Android.Util.Log.Info(CallsTag, $"{op} asked, {others} other calls in flight");
+
+            var service = await BindAsync(cancellationToken).ConfigureAwait(false);
+            return await Task.Run(() =>
+            {
+                var sent = global::System.Environment.TickCount64;
+                try
+                {
+                    return Transact(service, code, data =>
+                    {
+                        if (args is not null) data.WriteByteArray(args);
+                    });
+                }
+                finally
+                {
+                    Answered(op, asked, sent);
+                }
+            }, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _inFlight);
+        }
+    }
+
+    /// <summary>Where the calls to AetherNetService are written, in logcat: Aether's own logger writes only in Debug.</summary>
+    private const string CallsTag = "Aether/ServiceCall";
+
+    // Calls to AetherNetService still waiting for their answer, camera frames included.
+    private static int _inFlight;
+
+    // Slow camera frames since the last line about them, and when that line was written.
+    private static int _slowFrames;
+    private static long _framesSaidAt;
+
+    // How long a call waited to be sent, and then for its answer. Hang up and Camera did nothing during a video call on
+    // PixieDust and AngelDust (2026-12-09) and nothing said why. A camera frame is written only when slow, and then at most
+    // once every two seconds with how many were, or thirty a second would bury everything else.
+    private static void Answered(AetherNetNodeService.Ipc.NodeOp op, long asked, long sent)
+    {
+        var now = global::System.Environment.TickCount64;
+        var waited = sent - asked;
+        var took = now - sent;
+        var others = Volatile.Read(ref _inFlight) - 1;
+        if (op != AetherNetNodeService.Ipc.NodeOp.AppVideoFrame)
+        {
+            global::Android.Util.Log.Info(CallsTag, $"{op} waited {waited} ms to go and {took} ms for its answer, {others} other calls in flight");
+            return;
+        }
+
+        if (waited + took < 1000) return;
+        var slow = Interlocked.Increment(ref _slowFrames);
+        var last = Interlocked.Read(ref _framesSaidAt);
+        if (now - last < 2000 || Interlocked.CompareExchange(ref _framesSaidAt, now, last) != last) return;
+        Interlocked.Exchange(ref _slowFrames, 0);
+        global::Android.Util.Log.Warn(CallsTag, $"{slow} camera frames took a second or more; the latest waited {waited} ms to go and {took} ms for its answer, {others} other calls in flight");
     }
 
     // A binder call is made on the calling thread and answered there, the way Android's own bound services are.

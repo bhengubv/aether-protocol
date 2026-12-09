@@ -56,6 +56,10 @@ internal sealed class NodeServiceBinder : Binder
         // on a person (a call being answered), and the node's own requests must not wait behind it.
         if (NodeAnswers.Knows(op))
         {
+            var started = global::System.Environment.TickCount64;
+            var others = Interlocked.Increment(ref _answering) - 1;
+            if (IsATap(op))
+                global::Android.Util.Log.Info(RequestsTag, $"{op} from pid {caller.Pid}, {others} other requests being answered");
             try
             {
                 lock (_gate)
@@ -72,6 +76,11 @@ internal sealed class NodeServiceBinder : Binder
             catch (Exception ex)
             {
                 WriteError(reply, AetherNodeErrorCode.Internal, ex.Message);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _answering);
+                Answered(op, started);
             }
 
             return true;
@@ -105,6 +114,52 @@ internal sealed class NodeServiceBinder : Binder
 
         return true;
     }
+
+#if NET10_0_OR_GREATER
+    /// <summary>Where how the apps' requests are answered is written, in logcat.</summary>
+    private const string RequestsTag = "AetherNetService/Requests";
+
+    // Requests being answered right now, across every binder thread.
+    private static int _answering;
+
+    // Slow camera frames since the last line about them, and when that line was written.
+    private static int _slowFrames;
+    private static long _framesSaidAt;
+
+    // What a person tapped during a call. Each is written when it arrives and when it is answered: during a video call on
+    // PixieDust and AngelDust (2026-12-09) Hang up and Camera did nothing, and nothing said whether they arrived at all or
+    // what they waited behind.
+    private static bool IsATap(NodeOp op) => op is NodeOp.CallAnswer or NodeOp.CallCall or NodeOp.CallDecline
+        or NodeOp.CallHangUp or NodeOp.CallSetMuted or NodeOp.CallSetVideo or NodeOp.CallSwitchCamera
+        or NodeOp.CallSetMinimised or NodeOp.SetCallSpeakerphoneOn;
+
+    // A tap is written when answered; anything else only when it took a second or more, camera frames at most once every
+    // two seconds with how many were slow, or thirty a second would bury everything else.
+    private static void Answered(NodeOp op, long started)
+    {
+        var now = global::System.Environment.TickCount64;
+        var took = now - started;
+        var others = Volatile.Read(ref _answering);
+        if (IsATap(op))
+        {
+            global::Android.Util.Log.Info(RequestsTag, $"{op} answered in {took} ms, {others} other requests being answered");
+            return;
+        }
+
+        if (took < 1000) return;
+        if (op != NodeOp.AppVideoFrame)
+        {
+            global::Android.Util.Log.Warn(RequestsTag, $"{op} took {took} ms to answer, {others} other requests being answered");
+            return;
+        }
+
+        var slow = Interlocked.Increment(ref _slowFrames);
+        var last = Interlocked.Read(ref _framesSaidAt);
+        if (now - last < 2000 || Interlocked.CompareExchange(ref _framesSaidAt, now, last) != last) return;
+        Interlocked.Exchange(ref _slowFrames, 0);
+        global::Android.Util.Log.Warn(RequestsTag, $"{slow} camera frames took a second or more to answer, the latest {took} ms; {others} other requests being answered");
+    }
+#endif
 
     private void Dispatch(NodeOp op, Parcel? data, Parcel? reply, PushCaller caller)
     {
