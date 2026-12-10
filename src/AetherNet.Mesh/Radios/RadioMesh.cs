@@ -99,13 +99,23 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
     /// <summary>Add one of this system's radios. The order they are added in is the order they are listed in.</summary>
     protected void Register(IRadio r)
     {
-        _radios[r.Name] = r;
-        _order.Add(r);
+        lock (_gate)
+        {
+            _radios[r.Name] = r;
+            _order.Add(r);
+        }
+        WatchLinks();
         _selected ??= r;
-        r.Status += s => Emit($"[{r.Name}] {s}");
+        r.Status += s =>
+        {
+            lock (_gate) _lastWord[r.Name] = s;
+            Emit($"[{r.Name}] {s}");
+            Reconcile(r);
+        };
         r.PeerLinked += p =>
         {
             Emit($"[{r.Name}] ● linked with {p}");
+            Reconcile(r);
             // First contact — say hello so the two devices learn each other's transports before the
             // conversation forces the question. Wired to InitiateAsync outside the mesh.
             PeerLinked?.Invoke(p);
@@ -894,8 +904,106 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
         Emit("stopped");
     }
 
+    // ── when each link started and ended ──────────────────────────────────────
+
+    // Each radio's peers as last seen, with when each was first seen; the record of links starting and ending; and each
+    // radio's last word, which is the reason a link that ends is given.
+    private readonly Dictionary<string, Dictionary<string, DateTimeOffset>> _linkedSince = new(StringComparer.Ordinal);
+    private readonly List<LinkChange> _links = new();
+    private readonly Dictionary<string, string> _lastWord = new(StringComparer.Ordinal);
+    private Timer? _linkWatch;
+    private const int LinksKept = 200;
+
+    /// <summary>How often every radio's peers are compared, for a link that ends without its radio saying a word.</summary>
+    private static readonly TimeSpan LinkWatchEvery = TimeSpan.FromSeconds(2);
+
+    /// <inheritdoc />
+    public IReadOnlyList<LinkChange> Links
+    {
+        get { lock (_gate) return _links.ToArray(); }
+    }
+
+    /// <summary>
+    /// What a radio holds now, against what it held: a peer that appeared started a link, and one that went ended it,
+    /// after however long it lasted, with the radio's last word as the reason. Each is kept, and said in one line.
+    /// </summary>
+    private void Reconcile(IRadio r)
+    {
+        HashSet<string> now;
+        try
+        {
+            now = r.IsLinked ? new HashSet<string>(r.Peers, StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
+        }
+        catch (Exception)
+        {
+            return;   // a radio in the middle of changing: its next word, or the next look, says how it settled
+        }
+
+        var at = DateTimeOffset.Now;
+        List<(string Address, bool Up, TimeSpan? Lasted, string? Why)>? seen = null;
+        lock (_gate)
+        {
+            if (!_linkedSince.TryGetValue(r.Name, out var held)) _linkedSince[r.Name] = held = new(StringComparer.Ordinal);
+            foreach (var address in now)
+            {
+                if (held.TryAdd(address, at)) (seen ??= []).Add((address, true, null, null));
+            }
+
+            foreach (var (address, since) in held.ToArray())
+            {
+                if (now.Contains(address)) continue;
+                held.Remove(address);
+                _lastWord.TryGetValue(r.Name, out var why);
+                (seen ??= []).Add((address, false, at - since, why));
+            }
+        }
+
+        if (seen is null) return;
+
+        var changes = seen.Select(s => new LinkChange(at, r.Name, PersonAt(s.Address) ?? s.Address, s.Up, s.Lasted, s.Why)).ToList();
+        lock (_gate)
+        {
+            _links.AddRange(changes);
+            if (_links.Count > LinksKept) _links.RemoveRange(0, _links.Count - LinksKept);
+        }
+
+        foreach (var c in changes)
+        {
+            if (c.Up) _out.LogInformation("[link] linked with {Peer} over {Radio}", c.Peer, c.Radio);
+            else _out.LogInformation("[link] the link with {Peer} over {Radio} ended after {Lasted}: {Why}",
+                c.Peer, c.Radio, Span(c.Lasted ?? TimeSpan.Zero), c.Why ?? "the radio said nothing");
+        }
+
+        RaiseChanged();
+    }
+
+    // Every radio, looked at in turn: a link can end without its radio saying anything.
+    private void ReconcileAll()
+    {
+        try
+        {
+            IRadio[] radios;
+            lock (_gate) radios = _order.ToArray();
+            foreach (var r in radios) Reconcile(r);
+        }
+        catch (Exception ex)
+        {
+            // On a timer thread: a look that failed is said, and never takes the process down.
+            _out.LogWarning(ex, "[link] could not look at the radios' links");
+        }
+    }
+
+    /// <summary>Starts looking at the radios' links every <see cref="LinkWatchEvery"/>, once the first radio is added.</summary>
+    protected void WatchLinks() =>
+        _linkWatch ??= new Timer(_ => ReconcileAll(), null, LinkWatchEvery, LinkWatchEvery);
+
+    private static string Span(TimeSpan t) => t.TotalHours >= 1
+        ? $"{(int)t.TotalHours} h {t.Minutes} m"
+        : t.TotalMinutes >= 1 ? $"{(int)t.TotalMinutes} m {t.Seconds} s" : $"{Math.Max(0, (int)t.TotalSeconds)} s";
+
     public void Dispose()
     {
+        _linkWatch?.Dispose();
         foreach (var r in _order)
             if (r is IDisposable d) d.Dispose();
         GC.SuppressFinalize(this);

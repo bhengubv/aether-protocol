@@ -220,6 +220,15 @@ public interface IRadioMesh
     /// </remarks>
     IReadOnlyCollection<string> LinkedPeople => IsLinked && PeerTag is { } peer ? [peer] : [];
 
+    /// <summary>
+    /// Each link this device made or lost while it ran, oldest first, the newest two hundred kept: when, on which radio,
+    /// with whom, and for an end how long it lasted and why.
+    /// </summary>
+    /// <remarks>
+    /// Read instead of a log: whether two phones reach each other is then a time and a reason, not a guess.
+    /// </remarks>
+    IReadOnlyList<LinkChange> Links => [];
+
     /// <summary>Raised with a raw, serialized <c>MeshPacket</c> that arrived over a radio.</summary>
     event Action<byte[]>? PacketReceived;
 

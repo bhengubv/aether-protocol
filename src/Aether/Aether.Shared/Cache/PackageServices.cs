@@ -492,11 +492,26 @@ namespace AetherNet.Mesh
         }
     }
 
+    /// <summary>
+    /// One link starting or ending, as AetherNetService's mesh keeps it: when, on which radio, with whom, and for an end
+    /// how long it lasted and the radio's last word. The service's own record, carried with its own names.
+    /// </summary>
+    public sealed record LinkChange(
+        global::System.DateTimeOffset At,
+        string Radio,
+        string Peer,
+        bool Up,
+        global::System.TimeSpan? Lasted = null,
+        string? Why = null);
+
     public interface IRadioMesh
     {
         bool IsLinked { get; }
         string LinkRadio { get; }
         string? PeerTag { get; }
+
+        /// <summary>Each link the service's mesh made or lost while it ran, oldest first.</summary>
+        global::System.Collections.Generic.IReadOnlyList<LinkChange> Links => [];
         bool IsReachable(string aetherTag);
         event global::System.Action? Changed;
     }
@@ -516,6 +531,7 @@ namespace AetherNet.Mesh
         public bool IsLinked => Now.IsLinked;
         public string LinkRadio => Now.LinkRadio;
         public string? PeerTag => Now.PeerTag;
+        public global::System.Collections.Generic.IReadOnlyList<global::AetherNet.Mesh.LinkChange> Links => Now.Links ?? [];
 
         public bool IsReachable(string aetherTag)
         {
@@ -539,6 +555,7 @@ namespace AetherNet.Mesh
             public bool IsLinked { get; init; }
             public string LinkRadio { get; init; } = default!;
             public string? PeerTag { get; init; }
+            public global::System.Collections.Generic.IReadOnlyList<global::AetherNet.Mesh.LinkChange>? Links { get; init; }
         }
     }
 

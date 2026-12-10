@@ -14,6 +14,7 @@
 @inject IAppTheme Shell
 @inject IAetherNodeClient Node
 @inject PanicWipeService Panic
+@inject AetherNet.Mesh.IRadioMesh Mesh
 @implements IDisposable
 @implements IAetherNodeEvents
 
@@ -124,6 +125,22 @@
             {
                 <div class="about"><span class="about-body"><span class="about-s">@problem</span></span></div>
             }
+        }
+
+        @* When each link with another phone started and ended, newest first, with how long it lasted and why it ended:
+           whether two phones reach each other is a time and a reason here, not a guess from a log that rotates within
+           minutes (PixieDust and AngelDust, 2026-12-10). *@
+        @if (Links.Count > 0)
+        {
+            <div class="about" role="list" aria-label="Links with other phones">
+                <span class="about-body">
+                    <span class="about-t">Links with other phones</span>
+                    @foreach (var change in Links.Reverse().Take(12))
+                    {
+                        <span class="about-s" role="listitem" style="display:block">@change.At.ToLocalTime().ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) · @LinkLine(change)</span>
+                    }
+                </span>
+            </div>
         }
 
         @* Quiet help sits here, under the radios it rides on: it is the one part of Aether that puts something on
@@ -485,6 +502,7 @@
     protected override async Task OnInitializedAsync()
     {
         Proxies.Changed += OnChanged;
+        Mesh.Changed += OnChanged;
         _theme = Store.GetSetting(SetupKeys.Theme) ?? "system";
         _backedUp = Store.GetAccount().RecoveryBackedUp;
         _aetherNet = _aetherNetLaunched = Store.GetSetting(SetupKeys.AetherNet) != "0";
@@ -501,6 +519,33 @@
     }
 
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);
+
+    /// <summary>
+    /// The service's link record, or none when it cannot say. Settings is where a person goes when something is wrong, so
+    /// it has to open then too.
+    /// </summary>
+    private IReadOnlyList<AetherNet.Mesh.LinkChange> Links
+    {
+        get
+        {
+            try { return Mesh.Links; }
+            catch (Exception) { return []; }
+        }
+    }
+
+    /// <summary>One link starting or ending, in the person's words: with whom, over which radio, and for an end how long it
+    /// lasted and the radio's last word.</summary>
+    private static string LinkLine(AetherNet.Mesh.LinkChange c)
+    {
+        var radio = RadioWords.For(c.Radio).Name;
+        if (c.Up) return $"Linked with {c.Peer} over {radio}";
+        var lasted = c.Lasted is { } t ? $" after {Span(t)}" : "";
+        return $"The link with {c.Peer} over {radio} ended{lasted}{(c.Why is { Length: > 0 } why ? $": {why}" : "")}";
+    }
+
+    private static string Span(TimeSpan t) => t.TotalHours >= 1
+        ? $"{(int)t.TotalHours} h {t.Minutes} m"
+        : t.TotalMinutes >= 1 ? $"{(int)t.TotalMinutes} m {t.Seconds} s" : $"{Math.Max(0, (int)t.TotalSeconds)} s";
 
     // IAetherNodeEvents — the node pushes link changes (and inbound/grant, unused here) to this page.
     void IAetherNodeEvents.OnLinkChanged(NodeLinkStatus status)
@@ -519,6 +564,7 @@
     public void Dispose()
     {
         Proxies.Changed -= OnChanged;
+        Mesh.Changed -= OnChanged;
         _nodeSub?.Dispose();
         if (_phone is not null) _phone.Back -= OnBack;
     }

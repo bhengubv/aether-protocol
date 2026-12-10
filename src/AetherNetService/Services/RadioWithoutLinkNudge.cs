@@ -27,6 +27,7 @@ internal sealed class RadioWithoutLinkNudge(IRadioMesh inner, RoutingKeyShare? k
     public string? PeerTag => inner.PeerTag;
     public IReadOnlyList<string> Log => inner.Log;
     public IReadOnlyCollection<string> LinkedPeople => inner.LinkedPeople;
+    public IReadOnlyList<LinkChange> Links => inner.Links;
 
     public event Action? Changed { add { } remove { } }
 

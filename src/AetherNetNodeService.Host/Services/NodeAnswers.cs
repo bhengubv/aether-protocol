@@ -2996,6 +2996,7 @@ public static class NodeAnswers
         x.IsLinked,
         x.LinkRadio,
         x.PeerTag,
+        x.Links,
     };
 
     private static object StateMeshWeb(global::AetherNet.Browser.MeshWebService x) => new
