@@ -18,6 +18,12 @@ public enum SignalingKind : byte
     Timeout = 3,
     /// <summary>Caller cancels before answer.</summary>
     Cancel = 4,
+    /// <summary>
+    /// A goodbye (<see cref="Hangup"/>, <see cref="Timeout"/> or <see cref="Cancel"/>) was heard. The phone that said it
+    /// says it again until it hears this, so one lost packet never leaves the other phone in a call that is over. A phone
+    /// that does not know it ignores it, and the goodbye is simply said a few more times.
+    /// </summary>
+    HangupAck = 5,
 }
 
 /// <summary>

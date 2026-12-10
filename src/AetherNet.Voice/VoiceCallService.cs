@@ -37,6 +37,16 @@ public sealed class VoiceCallService : IVoiceCallService
 
     private readonly ConcurrentDictionary<Guid, VoiceCallSession> _calls = new();
 
+    // Goodbyes still waiting for the other phone to say it heard them, by call.
+    private readonly ConcurrentDictionary<Guid, TaskCompletionSource> _goodbyes = new();
+
+    /// <summary>
+    /// How long after each saying a goodbye is said again, until the other phone confirms it: one lost packet left the
+    /// other phone ringing, or in a call that was over (PixieDust and AngelDust, 2026-12-10). Empty says it once.
+    /// </summary>
+    public IReadOnlyList<TimeSpan> GoodbyeAgainAfter { get; set; } =
+        [TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(8)];
+
     public event EventHandler<VoiceCallSession>? IncomingCall;
     public event EventHandler<VoiceCallSession>? CallConnected;
     public event EventHandler<VoiceCallSession>? CallEnded;
@@ -136,14 +146,16 @@ public sealed class VoiceCallService : IVoiceCallService
         var remote = session.RemoteUhid(_sender.LocalUhid);
         if (!string.IsNullOrEmpty(remote))
         {
-            await SendSignalingAsync(session, new VoiceSignalingMessage
+            var goodbye = new VoiceSignalingMessage
             {
                 Kind = SignalingKind.Hangup,
                 CallId = callId,
                 FromUhid = _sender.LocalUhid,
                 ToUhid = remote,
                 Reason = reason,
-            }, cancellationToken).ConfigureAwait(false);
+            };
+            await SendSignalingAsync(session, goodbye, cancellationToken).ConfigureAwait(false);
+            _ = SayGoodbyeAgainAsync(session, goodbye);
         }
 
         CallEnded?.Invoke(this, session);
@@ -265,6 +277,15 @@ public sealed class VoiceCallService : IVoiceCallService
                     session.HangupReason = body.Reason;
                     CallEnded?.Invoke(this, session);
                 }
+
+                // Heard, and said so, whether or not the call was still on here: the other phone says its goodbye again
+                // until it hears this, and a goodbye heard twice is still one goodbye.
+                await ConfirmGoodbyeAsync(body, cancellationToken).ConfigureAwait(false);
+                break;
+            }
+            case SignalingKind.HangupAck:
+            {
+                if (_goodbyes.TryGetValue(body.CallId, out var heard)) heard.TrySetResult();
                 break;
             }
         }
@@ -289,12 +310,62 @@ public sealed class VoiceCallService : IVoiceCallService
     /// with nothing on the air and nothing to say so.
     /// </para>
     /// </summary>
-    private async Task<bool> SendSignalingAsync(VoiceCallSession session, VoiceSignalingMessage message, CancellationToken cancellationToken)
+    private Task<bool> SendSignalingAsync(VoiceCallSession session, VoiceSignalingMessage message, CancellationToken cancellationToken)
     {
-        var payload = JsonSerializer.SerializeToUtf8Bytes(message, JsonOptions);
         var remote = string.Equals(message.FromUhid, session.CallerUhid, StringComparison.Ordinal)
             ? session.CalleeUhid
             : session.CallerUhid;
+        return SendSignalingToAsync(remote, message, cancellationToken);
+    }
+
+    /// <summary>
+    /// The goodbye, said again after each of <see cref="GoodbyeAgainAfter"/> until the other phone confirms it, and
+    /// counted either way, so a call that ended on one side only says how many times it was told.
+    /// </summary>
+    private async Task SayGoodbyeAgainAsync(VoiceCallSession session, VoiceSignalingMessage goodbye)
+    {
+        var heard = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!_goodbyes.TryAdd(goodbye.CallId, heard)) return;
+        var said = 1;
+        try
+        {
+            foreach (var wait in GoodbyeAgainAfter)
+            {
+                if (await Task.WhenAny(heard.Task, Task.Delay(wait)).ConfigureAwait(false) == heard.Task) break;
+                said++;
+                await SendSignalingAsync(session, goodbye, CancellationToken.None).ConfigureAwait(false);
+            }
+
+            if (heard.Task.IsCompleted || await Task.WhenAny(heard.Task, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false) == heard.Task)
+                _logger.LogInformation("Voice call {Id}: the other phone heard the goodbye, said {Said} times", goodbye.CallId, said);
+            else
+                _logger.LogWarning("Voice call {Id}: the other phone never said it heard the goodbye, said {Said} times", goodbye.CallId, said);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Voice call {Id}: saying the goodbye again failed after {Said}", goodbye.CallId, said);
+        }
+        finally
+        {
+            _goodbyes.TryRemove(goodbye.CallId, out _);
+        }
+    }
+
+    /// <summary>A goodbye heard, said back to the phone that said it, whether or not the call was still on here.</summary>
+    private Task<bool> ConfirmGoodbyeAsync(VoiceSignalingMessage goodbye, CancellationToken cancellationToken) =>
+        string.IsNullOrEmpty(goodbye.FromUhid)
+            ? Task.FromResult(false)
+            : SendSignalingToAsync(goodbye.FromUhid, new VoiceSignalingMessage
+            {
+                Kind = SignalingKind.HangupAck,
+                CallId = goodbye.CallId,
+                FromUhid = _sender.LocalUhid,
+                ToUhid = goodbye.FromUhid,
+            }, cancellationToken);
+
+    private async Task<bool> SendSignalingToAsync(string remote, VoiceSignalingMessage message, CancellationToken cancellationToken)
+    {
+        var payload = JsonSerializer.SerializeToUtf8Bytes(message, JsonOptions);
 
         var packet = new MeshPacket
         {

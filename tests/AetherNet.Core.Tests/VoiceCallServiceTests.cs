@@ -57,8 +57,70 @@ public class VoiceCallServiceTests
         sender.AddPeer(new PeerInfo { Uhid = Remote });
 
         var routing = new RoutingService(sender);
-        var svc = new VoiceCallService(sender, routing);
+        // Said once here, so a test reads the goodbye it caused; the ones about saying it again set their own.
+        var svc = new VoiceCallService(sender, routing) { GoodbyeAgainAfter = [] };
         return (svc, sender, routing);
+    }
+
+    private static MeshPacket BuildSignalingPacket(SignalingKind kind, string fromUhid, string toUhid, Guid callId)
+    {
+        var body = JsonSerializer.SerializeToUtf8Bytes(new VoiceSignalingMessage
+        {
+            Kind = kind,
+            CallId = callId,
+            FromUhid = fromUhid,
+            ToUhid = toUhid,
+        }, JsonOptions);
+        return new MeshPacket { Type = PacketType.VoiceSignaling, SourceUhid = fromUhid, DestinationUhid = toUhid, Payload = body };
+    }
+
+    private static IReadOnlyList<VoiceSignalingMessage> SignalsOf(FakeMeshSender sender, SignalingKind kind) =>
+        sender.Broadcasts.Concat(sender.Unicasts.Select(u => u.Packet))
+            .Where(p => p.Type == PacketType.VoiceSignaling)
+            .Select(p => JsonSerializer.Deserialize<VoiceSignalingMessage>(p.Payload, JsonOptions)!)
+            .Where(m => m.Kind == kind)
+            .ToList();
+
+    // ── a goodbye the other phone has to hear ───────────────────────
+
+    [Fact]
+    public async Task A_goodbye_is_said_again_until_the_other_phone_says_it_heard_it()
+    {
+        var (svc, sender, _) = NewService();
+        svc.GoodbyeAgainAfter = [TimeSpan.FromMilliseconds(40), TimeSpan.FromMilliseconds(40), TimeSpan.FromMilliseconds(40), TimeSpan.FromMilliseconds(40)];
+        var session = await svc.PlaceAsync(Remote, new[] { "opus" });
+        await svc.HandleAsync(BuildAnswerPacket(Remote, Local, session.Id, "opus", 16_000));
+        sender.Clear();
+
+        await svc.HangupAsync(session.Id);
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(2);
+        while (SignalsOf(sender, SignalingKind.Hangup).Count < 2 && DateTime.UtcNow < until) await Task.Delay(10);
+        Assert.True(SignalsOf(sender, SignalingKind.Hangup).Count >= 2, "a goodbye nobody confirmed was said only once");
+
+        await svc.HandleAsync(BuildSignalingPacket(SignalingKind.HangupAck, Remote, Local, session.Id));
+        var heardAt = SignalsOf(sender, SignalingKind.Hangup).Count;
+        await Task.Delay(250);
+        Assert.True(SignalsOf(sender, SignalingKind.Hangup).Count <= heardAt + 1, "the goodbye went on being said after it was heard");
+    }
+
+    [Fact]
+    public async Task A_goodbye_heard_is_confirmed_even_for_a_call_already_over_here()
+    {
+        var (svc, sender, _) = NewService();
+        var callId = Guid.NewGuid();
+        await svc.HandleAsync(BuildOfferPacket(Remote, Local, callId, "opus"));
+        sender.Clear();
+
+        await svc.HandleAsync(BuildHangupPacket(Remote, Local, callId, HangupReason.Normal));
+        await svc.HandleAsync(BuildHangupPacket(Remote, Local, callId, HangupReason.Normal));   // said again: it was lost
+
+        var confirmations = SignalsOf(sender, SignalingKind.HangupAck);
+        Assert.Equal(2, confirmations.Count);
+        Assert.All(confirmations, c =>
+        {
+            Assert.Equal(callId, c.CallId);
+            Assert.Equal(Remote, c.ToUhid);
+        });
     }
 
     /// <summary>Builds an Offer signaling packet as it would arrive from the wire.</summary>

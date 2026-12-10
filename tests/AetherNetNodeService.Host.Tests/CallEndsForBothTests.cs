@@ -1,0 +1,157 @@
+// SPDX-License-Identifier: MIT
+
+using AetherNet.Mesh;
+using AetherNet.Voice.Models;
+using AetherNetNodeService.Host.Tests.Fakes;
+using Xunit;
+
+namespace AetherNetNodeService.Host.Tests;
+
+/// <summary>
+/// A call is over for both people the moment either of them leaves it, as a conversation is.
+/// </summary>
+/// <remarks>
+/// PixieDust and AngelDust, 2026-12-10: one phone hung up and the other stayed in the call, or kept ringing for a caller
+/// who had already stopped. A goodbye can be lost; a phone can go without saying one. Either way the phone still in the
+/// call has to know the other person has gone.
+/// </remarks>
+public sealed class CallEndsForBothTests
+{
+    [Fact]
+    public async Task Hanging_up_on_one_phone_ends_the_call_on_the_other()
+    {
+        var p = new Pair();
+        await p.ConnectAsync();
+
+        await p.A.Calls.HangUpAsync();
+        await Pair.Settle();
+
+        Assert.Null(p.A.Calls.Current);
+        Assert.Null(p.B.Calls.Current);
+    }
+
+    [Fact]
+    public async Task A_phone_that_has_gone_without_a_goodbye_ends_the_call_on_the_phone_still_there()
+    {
+        var p = new Pair();
+        p.A.Calls.GoneAfter = TimeSpan.FromMilliseconds(300);
+        await p.ConnectAsync();
+
+        // B goes out of range: no link with it, and not a sound from it.
+        p.A.Radio.Unlink();
+
+        await WaitUntil(() => p.A.Calls.Current is null, TimeSpan.FromSeconds(5));
+        Assert.Null(p.A.Calls.Current);
+    }
+
+    [Fact]
+    public async Task A_phone_that_is_silent_but_still_linked_is_still_here()
+    {
+        // Muted: a muted phone sends nothing, and has not gone anywhere.
+        var p = new Pair();
+        p.A.Calls.GoneAfter = TimeSpan.FromMilliseconds(300);
+        p.B.Calls.GoneAfter = TimeSpan.FromMilliseconds(300);
+        await p.ConnectAsync();
+
+        await Task.Delay(TimeSpan.FromSeconds(2));
+
+        Assert.Equal(CallState.Connected, p.A.Calls.Current?.State);
+        Assert.Equal(CallState.Connected, p.B.Calls.Current?.State);
+    }
+
+    [Fact]
+    public async Task A_call_that_rings_past_its_time_is_over_on_the_phone_it_rang()
+    {
+        var p = new Pair();
+        p.B.Calls.RingHereFor = TimeSpan.FromMilliseconds(300);
+
+        await p.A.Calls.CallAsync(p.B.Tag);
+        await Pair.Settle();
+        Assert.Equal(CallState.Incoming, p.B.Calls.Current?.State);
+
+        await WaitUntil(() => p.B.Calls.Current is null, TimeSpan.FromSeconds(5));
+        Assert.Null(p.B.Calls.Current);
+    }
+
+    private static async Task WaitUntil(Func<bool> done, TimeSpan within)
+    {
+        var until = DateTime.UtcNow + within;
+        while (!done() && DateTime.UtcNow < until) await Task.Delay(50);
+    }
+
+    /// <summary>One phone.</summary>
+    private sealed class Phone
+    {
+        public FakeIdentity Me { get; }
+        public FakeSignalProtocol Signal { get; } = new();
+        public FakeVideoIo Video { get; } = new();
+        public FakeRadioMesh Radio { get; }
+        public CallService Calls { get; }
+
+        public Phone(string tag)
+        {
+            Me = new FakeIdentity(tag);
+            Radio = new FakeRadioMesh(tag) { LinkBandwidthBps = 250_000_000 };
+            Radio.Radios = [new RadioInfo("Wi-Fi Direct", true)];
+            Calls = new CallService(Me, Signal, new SilentAudio(), Video, radio: Radio);
+        }
+
+        public string Tag => Me.AetherTag;
+    }
+
+    /// <summary>Two phones linked to each other, each knowing who is at the other end of its link.</summary>
+    private sealed class Pair
+    {
+        public Phone A { get; } = new("AAAAA-11111");
+        public Phone B { get; } = new("BBBBB-22222");
+
+        public Pair()
+        {
+            A.Radio.Peer = B.Radio;
+            B.Radio.Peer = A.Radio;
+            A.Radio.Link();
+            B.Radio.Link();
+            A.Signal.OpenSessionWith(B.Tag);
+            B.Signal.OpenSessionWith(A.Tag);
+            A.Radio.IdentifyPeer(B.Tag);
+            B.Radio.IdentifyPeer(A.Tag);
+        }
+
+        /// <summary>A rings B, B answers, and both settle into a connected call.</summary>
+        public async Task ConnectAsync()
+        {
+            await A.Calls.CallAsync(B.Tag);
+            await Settle();
+            await B.Calls.AnswerAsync();
+            await Settle();
+        }
+
+        /// <summary>Lets the asynchronous handlers run, as packets are handled on a phone.</summary>
+        public static async Task Settle()
+        {
+            for (var i = 0; i < 15; i++) await Task.Delay(10);
+        }
+    }
+
+    /// <summary>A microphone and a speaker that are there and say nothing.</summary>
+    private sealed class SilentAudio : IAudioIo
+    {
+        public bool IsPresent => true;
+        public bool IsAvailable => true;
+        public string? UnavailableReason => null;
+        public bool IsRunning => false;
+        public bool SpeakerphoneOn { get; set; }
+        public bool CanSwitchSpeaker => true;
+
+        public event Action<short[]>? FrameCaptured;
+
+        public void StartRinging(string callerTag) { }
+        public void StopRinging() { }
+        public void HoldCall(string? peerTag) { }
+        public void ReleaseCall() { }
+        public Task<bool> EnsurePermissionAsync() => Task.FromResult(true);
+        public Task<bool> StartAsync(int s, int f, CancellationToken ct = default) => Task.FromResult(true);
+        public void Play(short[] pcm) { }
+        public Task StopAsync() { _ = FrameCaptured; return Task.CompletedTask; }
+    }
+}

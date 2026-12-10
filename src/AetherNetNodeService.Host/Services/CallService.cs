@@ -400,6 +400,7 @@ public sealed class CallService : IDisposable
         session.Codec = "opus";
         session.SampleRateHz = OpusVoiceCodec.DefaultSampleRateHz;
         T($"answered {PeerTag}");
+        WatchForThemLeaving(session);
         Raise();
     }
 
@@ -1115,6 +1116,7 @@ public sealed class CallService : IDisposable
     private void OnFrameReceived(object? sender, VoiceFrame frame)
     {
         if (Current is not { State: CallState.Connected } session || session.Id != frame.CallId) return;
+        Interlocked.Exchange(ref _lastHeardTicks, DateTime.UtcNow.Ticks);   // they are still here
         if (_codec is null) return;
 
         try
@@ -1370,7 +1372,77 @@ public sealed class CallService : IDisposable
         _startedAt = DateTime.UtcNow;   // a call that is never answered still happened
         T($"incoming call from {session.CallerUhid}");
         _audio.StartRinging(session.CallerUhid);
+        _ = StopRingingWhenItIsOverAsync(session);
         Raise();
+    }
+
+    // ── when the other phone has gone ─────────────────────────────────────────
+
+    /// <summary>
+    /// How long a connected call goes with no sound from the other phone and no link with them before it is over here. Not
+    /// silence alone: a muted phone sends nothing, and is still here.
+    /// </summary>
+    internal TimeSpan GoneAfter { get; set; } = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// How long a call rings here before it is over here too. A little past the caller's own <see cref="RingFor"/>, so
+    /// its goodbye is the one that ends it; and over even when that goodbye never arrives, which left a phone ringing for
+    /// a caller who had already stopped (PixieDust and AngelDust, 2026-12-10).
+    /// </summary>
+    internal TimeSpan RingHereFor { get; set; } = RingFor + TimeSpan.FromSeconds(15);
+
+    // When a frame from the other phone was last heard, in ticks; and the watch on the call that reads it.
+    private long _lastHeardTicks;
+    private CancellationTokenSource? _theirLeaving;
+
+    /// <summary>
+    /// Watches a connected call for the other phone leaving without a goodbye: out of range, switched off, the service
+    /// killed. Then the call is over here too, as a person who walks away has ended the conversation.
+    /// </summary>
+    private void WatchForThemLeaving(VoiceCallSession session)
+    {
+        Interlocked.Exchange(ref _lastHeardTicks, DateTime.UtcNow.Ticks);
+        var watch = new CancellationTokenSource();
+        Interlocked.Exchange(ref _theirLeaving, watch)?.Cancel();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                while (true)
+                {
+                    await Task.Delay(TimeSpan.FromSeconds(1), watch.Token).ConfigureAwait(false);
+                    if (Current is not { State: CallState.Connected } now || now.Id != session.Id) return;
+
+                    var quiet = DateTime.UtcNow - new DateTime(Interlocked.Read(ref _lastHeardTicks), DateTimeKind.Utc);
+                    if (quiet < GoneAfter) continue;
+
+                    var peer = session.RemoteUhid(_me.AetherTag);
+                    if (_radio is { } radio && radio.LinkedPeople.Contains(peer)) continue;   // muted, not gone
+
+                    T($"{peer} has gone: no sound from them for {quiet.TotalSeconds:0} s and no link with them — the call is over");
+                    await HangUpAsync(HangupReason.NetworkFailure).ConfigureAwait(false);
+                    return;
+                }
+            }
+            catch (OperationCanceledException) { /* the call ended another way */ }
+            catch (Exception ex) { _log.LogWarning(ex, "watching the call for the other phone leaving"); }
+        });
+    }
+
+    /// <summary>A call still ringing here after <see cref="RingHereFor"/> is over, whether or not the caller said so.</summary>
+    private async Task StopRingingWhenItIsOverAsync(VoiceCallSession session)
+    {
+        try
+        {
+            await Task.Delay(RingHereFor).ConfigureAwait(false);
+            if (Current is not { State: CallState.Incoming } now || now.Id != session.Id) return;
+            T($"{session.CallerUhid} rang for {RingHereFor.TotalSeconds:0} s and the call never connected — it is over here too");
+            await HangUpAsync(HangupReason.Timeout).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "ending a call that rang out here");
+        }
     }
 
     private void OnCallConnected(object? sender, VoiceCallSession session)
@@ -1401,6 +1473,7 @@ public sealed class CallService : IDisposable
         }
 
         T($"connected to {PeerTag} — {session.Codec} at {session.SampleRateHz}Hz");
+        WatchForThemLeaving(session);
         Raise();
 
         // Placed as a video call: now that we're connected — the one state SetVideoAsync accepts — turn
@@ -1461,6 +1534,7 @@ public sealed class CallService : IDisposable
 
     private async Task EndAsync()
     {
+        Interlocked.Exchange(ref _theirLeaving, null)?.Cancel();
         RecordCall();             // write it down before the state it describes is cleared
         StopRinging();
         _audio.StopRinging();     // answered, declined, or they gave up — either way, stop making noise
