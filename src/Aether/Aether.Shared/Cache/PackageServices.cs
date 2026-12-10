@@ -492,17 +492,33 @@ namespace AetherNet.Mesh
         }
     }
 
+    /// <summary>What happened, in the order a phone's links are made and lost: AetherNetService's own kinds, by number.</summary>
+    public enum LinkMomentKind
+    {
+        Started = 0,
+        Unlocked = 1,
+        RadioUp = 2,
+        RadioDown = 3,
+        Linked = 4,
+        Unlinked = 5,
+        Here = 6,
+        Gone = 7,
+    }
+
     /// <summary>
-    /// One link starting or ending, as AetherNetService's mesh keeps it: when, on which radio, with whom, and for an end
-    /// how long it lasted and the radio's last word. The service's own record, carried with its own names.
+    /// One moment in how this phone reaches others, as AetherNetService's mesh keeps it: when, what, on which radio, with
+    /// whom, and for an end how long it lasted and why. The service's own record, carried with its own names.
     /// </summary>
-    public sealed record LinkChange(
+    public sealed record LinkMoment(
         global::System.DateTimeOffset At,
-        string Radio,
-        string Peer,
-        bool Up,
+        LinkMomentKind Kind,
+        string? Radio = null,
+        string? Peer = null,
         global::System.TimeSpan? Lasted = null,
         string? Why = null);
+
+    /// <summary>A person this phone reaches right now, since when and over which radios, as the service says.</summary>
+    public sealed record PersonHere(string Peer, global::System.DateTimeOffset Since, global::System.Collections.Generic.IReadOnlyList<string> Radios);
 
     public interface IRadioMesh
     {
@@ -510,8 +526,11 @@ namespace AetherNet.Mesh
         string LinkRadio { get; }
         string? PeerTag { get; }
 
-        /// <summary>Each link the service's mesh made or lost while it ran, oldest first.</summary>
-        global::System.Collections.Generic.IReadOnlyList<LinkChange> Links => [];
+        /// <summary>How the service's mesh reached others while it ran, oldest first.</summary>
+        global::System.Collections.Generic.IReadOnlyList<LinkMoment> Moments => [];
+
+        /// <summary>The people the service's mesh reaches right now.</summary>
+        global::System.Collections.Generic.IReadOnlyList<PersonHere> People => [];
         bool IsReachable(string aetherTag);
         event global::System.Action? Changed;
     }
@@ -531,7 +550,8 @@ namespace AetherNet.Mesh
         public bool IsLinked => Now.IsLinked;
         public string LinkRadio => Now.LinkRadio;
         public string? PeerTag => Now.PeerTag;
-        public global::System.Collections.Generic.IReadOnlyList<global::AetherNet.Mesh.LinkChange> Links => Now.Links ?? [];
+        public global::System.Collections.Generic.IReadOnlyList<global::AetherNet.Mesh.LinkMoment> Moments => Now.Moments ?? [];
+        public global::System.Collections.Generic.IReadOnlyList<global::AetherNet.Mesh.PersonHere> People => Now.People ?? [];
 
         public bool IsReachable(string aetherTag)
         {
@@ -555,7 +575,8 @@ namespace AetherNet.Mesh
             public bool IsLinked { get; init; }
             public string LinkRadio { get; init; } = default!;
             public string? PeerTag { get; init; }
-            public global::System.Collections.Generic.IReadOnlyList<global::AetherNet.Mesh.LinkChange>? Links { get; init; }
+            public global::System.Collections.Generic.IReadOnlyList<global::AetherNet.Mesh.LinkMoment>? Moments { get; init; }
+            public global::System.Collections.Generic.IReadOnlyList<global::AetherNet.Mesh.PersonHere>? People { get; init; }
         }
     }
 

@@ -147,6 +147,8 @@ internal static class AndroidNode
         // The lock first: on a phone just unlocked (after a restart the phone itself made, say) it opens at once; else
         // this thread waits here for the unlock, and every call is told AetherNet is locked until then. The watch says
         // why it is locked, and what opens it.
+        // When the process started, and when AetherNet was unlocked: the moments every link after them is counted from.
+        var startedAt = DateTimeOffset.Now - TimeSpan.FromMilliseconds(SinceStart());
         var nodeLock = provider.GetRequiredService<NodeLock>();
         if (!nodeLock.TryOpen())
         {
@@ -156,6 +158,7 @@ internal static class AndroidNode
             watch.Stop();
         }
 
+        var unlockedAt = DateTimeOffset.Now;
         global::Android.Util.Log.Info("AetherNetService", $"AetherNet is unlocked, {SinceStart()} ms after the process started");
 
         // The identity put back from the 24 words, after the screen lock was removed: adopted before the node would mint.
@@ -187,6 +190,13 @@ internal static class AndroidNode
         }
 
         starting.Ready(node);
+
+        // Kept with the links, so how long the first link took after the unlock is read, not reckoned.
+        if (provider.GetService<AetherNet.Mesh.IRadioMesh>() is AetherNet.Mesh.RadioMesh mesh)
+        {
+            mesh.Note(AetherNet.Mesh.LinkMomentKind.Started, startedAt);
+            mesh.Note(AetherNet.Mesh.LinkMomentKind.Unlocked, unlockedAt);
+        }
         global::Android.Util.Log.Info("AetherNetService", $"the node is ready, {SinceStart()} ms after the process started");
 
         // The services that moved here from the app, on their own list, on this node. Refused, the node still serves.

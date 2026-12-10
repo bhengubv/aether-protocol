@@ -9,11 +9,12 @@ using Xunit;
 namespace AetherNetNodeService.Host.Tests;
 
 /// <summary>
-/// When each link started and ended, kept by the mesh.
+/// How a phone reaches others, kept by its mesh: each link made and lost, and each person here and gone.
 /// </summary>
 /// <remarks>
-/// PixieDust and AngelDust, 2026-12-10: after both services restarted the phones did not reach each other, and whether
-/// they ever had, on which radio and why it stopped, could only be guessed from logs that had already rotated.
+/// PixieDust and AngelDust, 2026-12-10: after both services restarted the phones took eleven minutes to link, and whether
+/// that was the wait for the unlock or the radios themselves could only be guessed from logs that had already rotated.
+/// Presence comes from links: there is no person here without one, and a person is gone when their last link ends.
 /// </remarks>
 public sealed class RadioMeshLinksTests
 {
@@ -27,20 +28,73 @@ public sealed class RadioMeshLinksTests
         using var mesh = new Mesh(radio);
 
         radio.LinkWith(Ana);
-        var start = Assert.Single(mesh.Links);
-        Assert.True(start.Up);
-        Assert.Equal(Ana, start.Peer);
-        Assert.Equal("Wi-Fi Aware", start.Radio);
+        var linked = Assert.Single(mesh.Moments, m => m.Kind == LinkMomentKind.Linked);
+        Assert.Equal(Ana, linked.Peer);
+        Assert.Equal("Wi-Fi Aware", linked.Radio);
 
         radio.Drop(Ana, "link reset (the link stopped answering)");
 
-        Assert.Equal(2, mesh.Links.Count);
-        var end = mesh.Links[^1];
-        Assert.False(end.Up);
-        Assert.Equal(Ana, end.Peer);
-        Assert.Equal("link reset (the link stopped answering)", end.Why);
-        Assert.NotNull(end.Lasted);
-        Assert.True(end.At >= start.At);
+        var unlinked = Assert.Single(mesh.Moments, m => m.Kind == LinkMomentKind.Unlinked);
+        Assert.Equal(Ana, unlinked.Peer);
+        Assert.Equal("link reset (the link stopped answering)", unlinked.Why);
+        Assert.NotNull(unlinked.Lasted);
+        Assert.True(unlinked.At >= linked.At);
+    }
+
+    [Fact]
+    public void A_person_is_here_from_their_first_link_on_any_radio_and_gone_only_when_their_last_link_ends()
+    {
+        var wifi = new ChangingRadio("Wi-Fi");
+        var aware = new ChangingRadio("Wi-Fi Aware");
+        using var mesh = new Mesh(wifi, aware);
+
+        wifi.LinkWith(Ana);
+        aware.LinkWith(Ana);
+        var here = Assert.Single(mesh.Moments, m => m.Kind == LinkMomentKind.Here);
+        Assert.Equal(Ana, here.Peer);
+        Assert.Equal("Wi-Fi", here.Radio);
+        var person = Assert.Single(mesh.People);
+        Assert.Equal(["Wi-Fi", "Wi-Fi Aware"], person.Radios);
+
+        wifi.Drop(Ana, "the network went");
+        Assert.DoesNotContain(mesh.Moments, m => m.Kind == LinkMomentKind.Gone);
+        Assert.Equal(["Wi-Fi Aware"], Assert.Single(mesh.People).Radios);
+
+        aware.Drop(Ana, "link reset (the link stopped answering)");
+        var gone = Assert.Single(mesh.Moments, m => m.Kind == LinkMomentKind.Gone);
+        Assert.Equal(Ana, gone.Peer);
+        Assert.Equal("link reset (the link stopped answering)", gone.Why);
+        Assert.NotNull(gone.Lasted);
+        Assert.Empty(mesh.People);
+    }
+
+    [Fact]
+    public void Started_and_unlocked_are_kept_in_their_place_before_the_links_that_followed()
+    {
+        var radio = new ChangingRadio("Wi-Fi");
+        using var mesh = new Mesh(radio);
+        var started = DateTimeOffset.Now.AddMinutes(-11);
+        var unlocked = DateTimeOffset.Now.AddMinutes(-1);
+
+        radio.LinkWith(Ana);
+        mesh.Note(LinkMomentKind.Started, started);
+        mesh.Note(LinkMomentKind.Unlocked, unlocked);
+
+        Assert.Equal(
+            [LinkMomentKind.Started, LinkMomentKind.Unlocked, LinkMomentKind.Linked, LinkMomentKind.Here],
+            mesh.Moments.Select(m => m.Kind));
+    }
+
+    [Fact]
+    public void Bringing_the_radios_up_is_kept()
+    {
+        var radio = new ChangingRadio("Wi-Fi Aware");
+        using var mesh = new Mesh(radio);
+
+        mesh.Link();
+
+        var up = Assert.Single(mesh.Moments, m => m.Kind == LinkMomentKind.RadioUp);
+        Assert.Equal("Wi-Fi Aware", up.Radio);
     }
 
     [Fact]
@@ -53,8 +107,9 @@ public sealed class RadioMeshLinksTests
         radio.Drop(Ana, word: null);
 
         var until = DateTime.UtcNow + TimeSpan.FromSeconds(6);
-        while (mesh.Links.Count < 2 && DateTime.UtcNow < until) await Task.Delay(100);
-        Assert.Equal([true, false], mesh.Links.Select(l => l.Up));
+        while (!mesh.Moments.Any(m => m.Kind == LinkMomentKind.Gone) && DateTime.UtcNow < until) await Task.Delay(100);
+        Assert.Contains(mesh.Moments, m => m.Kind == LinkMomentKind.Unlinked);
+        Assert.Contains(mesh.Moments, m => m.Kind == LinkMomentKind.Gone);
     }
 
     private sealed class Mesh : RadioMesh

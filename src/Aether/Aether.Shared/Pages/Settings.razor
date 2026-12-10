@@ -127,17 +127,31 @@
             }
         }
 
-        @* When each link with another phone started and ended, newest first, with how long it lasted and why it ended:
-           whether two phones reach each other is a time and a reason here, not a guess from a log that rotates within
-           minutes (PixieDust and AngelDust, 2026-12-10). *@
-        @if (Links.Count > 0)
+        @* Who this phone reaches right now, and how it got there: when AetherNetService started and was unlocked, each
+           radio brought up, each link made and lost, each person here and gone, newest first, with how long and why.
+           Whether two phones reach each other is a time and a reason here, not a guess from a log that rotates within
+           minutes (PixieDust and AngelDust, 2026-12-10). There is no person here without a link. *@
+        @if (Moments.Count > 0 || People.Count > 0)
         {
-            <div class="about" role="list" aria-label="Links with other phones">
+            <div class="about" role="list" aria-label="Here now">
                 <span class="about-body">
-                    <span class="about-t">Links with other phones</span>
-                    @foreach (var change in Links.Reverse().Take(12))
+                    <span class="about-t">Here now</span>
+                    @if (People.Count == 0)
                     {
-                        <span class="about-s" role="listitem" style="display:block">@change.At.ToLocalTime().ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture) · @LinkLine(change)</span>
+                        <span class="about-s" style="display:block">No other phone is linked with this one right now</span>
+                    }
+                    @foreach (var person in People)
+                    {
+                        <span class="about-s" role="listitem" style="display:block">@person.Peer · here since @Clock(person.Since) · over @string.Join(", ", person.Radios.Select(r => RadioWords.For(r).Name))</span>
+                    }
+                </span>
+            </div>
+            <div class="about" role="list" aria-label="What happened">
+                <span class="about-body">
+                    <span class="about-t">What happened</span>
+                    @foreach (var moment in Moments.Reverse().Take(15))
+                    {
+                        <span class="about-s" role="listitem" style="display:block">@Clock(moment.At) · @MomentLine(moment)</span>
                     }
                 </span>
             </div>
@@ -521,26 +535,48 @@
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);
 
     /// <summary>
-    /// The service's link record, or none when it cannot say. Settings is where a person goes when something is wrong, so
-    /// it has to open then too.
+    /// How the service's mesh reached others, or nothing when it cannot say. Settings is where a person goes when something
+    /// is wrong, so it has to open then too.
     /// </summary>
-    private IReadOnlyList<AetherNet.Mesh.LinkChange> Links
+    private IReadOnlyList<AetherNet.Mesh.LinkMoment> Moments
     {
         get
         {
-            try { return Mesh.Links; }
+            try { return Mesh.Moments; }
             catch (Exception) { return []; }
         }
     }
 
-    /// <summary>One link starting or ending, in the person's words: with whom, over which radio, and for an end how long it
-    /// lasted and the radio's last word.</summary>
-    private static string LinkLine(AetherNet.Mesh.LinkChange c)
+    /// <summary>Who the service's mesh reaches right now, or nobody when it cannot say.</summary>
+    private IReadOnlyList<AetherNet.Mesh.PersonHere> People
     {
-        var radio = RadioWords.For(c.Radio).Name;
-        if (c.Up) return $"Linked with {c.Peer} over {radio}";
-        var lasted = c.Lasted is { } t ? $" after {Span(t)}" : "";
-        return $"The link with {c.Peer} over {radio} ended{lasted}{(c.Why is { Length: > 0 } why ? $": {why}" : "")}";
+        get
+        {
+            try { return Mesh.People; }
+            catch (Exception) { return []; }
+        }
+    }
+
+    private static string Clock(DateTimeOffset at) => at.ToLocalTime().ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>One moment, in the person's words.</summary>
+    private static string MomentLine(AetherNet.Mesh.LinkMoment m)
+    {
+        string Radio() => m.Radio is { Length: > 0 } r ? RadioWords.For(r).Name : "a radio";
+        string Why() => m.Why is { Length: > 0 } why ? $": {why}" : "";
+        string After() => m.Lasted is { } t ? $" after {Span(t)}" : "";
+        return m.Kind switch
+        {
+            AetherNet.Mesh.LinkMomentKind.Started => "AetherNetService started",
+            AetherNet.Mesh.LinkMomentKind.Unlocked => "AetherNet unlocked",
+            AetherNet.Mesh.LinkMomentKind.RadioUp => $"{Radio()} brought up",
+            AetherNet.Mesh.LinkMomentKind.RadioDown => $"{Radio()} not brought up{Why()}",
+            AetherNet.Mesh.LinkMomentKind.Linked => $"Linked with {m.Peer} over {Radio()}",
+            AetherNet.Mesh.LinkMomentKind.Unlinked => $"The link with {m.Peer} over {Radio()} ended{After()}{Why()}",
+            AetherNet.Mesh.LinkMomentKind.Here => $"{m.Peer} is here, over {Radio()}",
+            AetherNet.Mesh.LinkMomentKind.Gone => $"{m.Peer} is gone{After()}{Why()}",
+            _ => m.Kind.ToString(),
+        };
     }
 
     private static string Span(TimeSpan t) => t.TotalHours >= 1

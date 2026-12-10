@@ -527,8 +527,20 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
         // A preference about which radio is brought up, and nothing about where traffic goes — the
         // widest linked radio carries either way. Choosing one used to move a call onto it, which is
         // how a voice call ended up on eleven kilobits because somebody tapped a chip.
-        if (!IsOn(r.Name)) { Emit($"[{r.Name}] switched off — not brought up"); RaiseChanged(); return; }
-        if (r.IsAvailable && !r.IsLinked) { Emit($"[{r.Name}] bringing it up"); r.Link(); }
+        if (!IsOn(r.Name))
+        {
+            Emit($"[{r.Name}] switched off — not brought up");
+            Keep([new LinkMoment(DateTimeOffset.Now, LinkMomentKind.RadioDown, r.Name, Why: "switched off")]);
+            return;
+        }
+
+        if (r.IsAvailable && !r.IsLinked)
+        {
+            Emit($"[{r.Name}] bringing it up");
+            r.Link();
+            Keep([new LinkMoment(DateTimeOffset.Now, LinkMomentKind.RadioUp, r.Name)]);
+        }
+
         RaiseChanged();
     }
 
@@ -556,14 +568,31 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
         // claimed to be up while refusing writes took calls, notes and the group with it. It now finds
         // its own peers over DNS-SD and settles who hosts from the ids both sides advertise, so there
         // is nothing left to broker and no race to avoid.
+        var moments = new List<LinkMoment>();
         foreach (var r in _order)
         {
             if (!r.IsAvailable || r.IsLinked) continue;
-            if (!IsOn(r.Name)) { Emit($"[{r.Name}] switched off — not brought up"); continue; }
+            if (!IsOn(r.Name))
+            {
+                Emit($"[{r.Name}] switched off — not brought up");
+                moments.Add(new LinkMoment(DateTimeOffset.Now, LinkMomentKind.RadioDown, r.Name, Why: "switched off"));
+                continue;
+            }
 
             Emit(ReferenceEquals(r, _selected) ? $"[{r.Name}] linking…" : $"[{r.Name}] also listening");
-            try { r.Link(); } catch (Exception ex) { Emit($"[{r.Name}] could not listen: {Why(ex)}"); }
+            try
+            {
+                r.Link();
+                moments.Add(new LinkMoment(DateTimeOffset.Now, LinkMomentKind.RadioUp, r.Name));
+            }
+            catch (Exception ex)
+            {
+                Emit($"[{r.Name}] could not listen: {Why(ex)}");
+                moments.Add(new LinkMoment(DateTimeOffset.Now, LinkMomentKind.RadioDown, r.Name, Why: Why(ex)));
+            }
         }
+
+        Keep(moments);
     }
 
     /// <summary>
@@ -904,28 +933,82 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
         Emit("stopped");
     }
 
-    // ── when each link started and ended ──────────────────────────────────────
+    // ── when each link started and ended, and who is here ──────────────────────
 
-    // Each radio's peers as last seen, with when each was first seen; the record of links starting and ending; and each
-    // radio's last word, which is the reason a link that ends is given.
+    // Each radio's peers as last seen, with when each was first seen; the moments kept; each radio's last word, which is
+    // the reason a link that ends is given; and each person here, with when they came and over which radios.
     private readonly Dictionary<string, Dictionary<string, DateTimeOffset>> _linkedSince = new(StringComparer.Ordinal);
-    private readonly List<LinkChange> _links = new();
+    private readonly List<LinkMoment> _moments = new();
     private readonly Dictionary<string, string> _lastWord = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (DateTimeOffset Since, HashSet<string> Radios)> _here = new(StringComparer.Ordinal);
     private Timer? _linkWatch;
-    private const int LinksKept = 200;
+    private const int MomentsKept = 300;
 
     /// <summary>How often every radio's peers are compared, for a link that ends without its radio saying a word.</summary>
     private static readonly TimeSpan LinkWatchEvery = TimeSpan.FromSeconds(2);
 
     /// <inheritdoc />
-    public IReadOnlyList<LinkChange> Links
+    public IReadOnlyList<LinkMoment> Moments
     {
-        get { lock (_gate) return _links.ToArray(); }
+        get { lock (_gate) return _moments.ToArray(); }
+    }
+
+    /// <inheritdoc />
+    public IReadOnlyList<PersonHere> People
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _here
+                    .Select(h => new PersonHere(h.Key, h.Value.Since, h.Value.Radios.OrderBy(r => r, StringComparer.Ordinal).ToArray()))
+                    .OrderBy(p => p.Since)
+                    .ToArray();
+            }
+        }
     }
 
     /// <summary>
-    /// What a radio holds now, against what it held: a peer that appeared started a link, and one that went ended it,
-    /// after however long it lasted, with the radio's last word as the reason. Each is kept, and said in one line.
+    /// A moment from outside the radios, kept in its place among the rest: when AetherNetService started, and when it
+    /// was unlocked, which is when its radios could start looking.
+    /// </summary>
+    public void Note(LinkMomentKind kind, DateTimeOffset at, string? why = null) => Keep([new LinkMoment(at, kind, Why: why)]);
+
+    // Kept in time order, the newest three hundred; each said in one line, and the mesh's Changed raised once for them.
+    private void Keep(IReadOnlyList<LinkMoment> moments)
+    {
+        if (moments.Count == 0) return;
+        lock (_gate)
+        {
+            // In time order, and stable: moments of one instant (a link, and the person it made here) keep the order
+            // they happened in; only a moment noted late, like the unlock, moves back to its place.
+            var ordered = _moments.Concat(moments).OrderBy(m => m.At).ToList();
+            _moments.Clear();
+            _moments.AddRange(ordered);
+            if (_moments.Count > MomentsKept) _moments.RemoveRange(0, _moments.Count - MomentsKept);
+        }
+
+        foreach (var m in moments) _out.LogInformation("[link] {Line}", Words(m));
+        RaiseChanged();
+    }
+
+    /// <summary>A moment in one line, as the log and the screens say it.</summary>
+    public static string Words(LinkMoment m) => m.Kind switch
+    {
+        LinkMomentKind.Started => "AetherNetService started",
+        LinkMomentKind.Unlocked => "AetherNet unlocked",
+        LinkMomentKind.RadioUp => $"{m.Radio} brought up",
+        LinkMomentKind.RadioDown => $"{m.Radio} not brought up: {m.Why ?? "no reason given"}",
+        LinkMomentKind.Linked => $"linked with {m.Peer} over {m.Radio}",
+        LinkMomentKind.Unlinked => $"the link with {m.Peer} over {m.Radio} ended after {Span(m.Lasted ?? TimeSpan.Zero)}: {m.Why ?? "the radio said nothing"}",
+        LinkMomentKind.Here => $"{m.Peer} is here, over {m.Radio}",
+        LinkMomentKind.Gone => $"{m.Peer} is gone after {Span(m.Lasted ?? TimeSpan.Zero)}: {m.Why ?? "the radio said nothing"}",
+        _ => m.Kind.ToString(),
+    };
+
+    /// <summary>
+    /// What a radio holds now, against what it held: a peer that appeared started a link, and one that went ended it, after
+    /// however long it lasted, with the radio's last word as the reason. Then who is here, over every radio.
     /// </summary>
     private void Reconcile(IRadio r)
     {
@@ -958,26 +1041,68 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
             }
         }
 
-        if (seen is null) return;
-
-        var changes = seen.Select(s => new LinkChange(at, r.Name, PersonAt(s.Address) ?? s.Address, s.Up, s.Lasted, s.Why)).ToList();
-        lock (_gate)
+        var moments = new List<LinkMoment>();
+        if (seen is not null)
         {
-            _links.AddRange(changes);
-            if (_links.Count > LinksKept) _links.RemoveRange(0, _links.Count - LinksKept);
+            moments.AddRange(seen.Select(x => new LinkMoment(
+                at, x.Up ? LinkMomentKind.Linked : LinkMomentKind.Unlinked, r.Name, PersonAt(x.Address) ?? x.Address, x.Lasted, x.Why)));
         }
 
-        foreach (var c in changes)
-        {
-            if (c.Up) _out.LogInformation("[link] linked with {Peer} over {Radio}", c.Peer, c.Radio);
-            else _out.LogInformation("[link] the link with {Peer} over {Radio} ended after {Lasted}: {Why}",
-                c.Peer, c.Radio, Span(c.Lasted ?? TimeSpan.Zero), c.Why ?? "the radio said nothing");
-        }
-
-        RaiseChanged();
+        moments.AddRange(Presence(at, r.Name));
+        Keep(moments);
     }
 
-    // Every radio, looked at in turn: a link can end without its radio saying anything.
+    /// <summary>
+    /// Who is here, from every radio's links: a person whose first link started is here, and one whose last link ended is
+    /// gone, after however long they were here, with the last radio's last word.
+    /// </summary>
+    private List<LinkMoment> Presence(DateTimeOffset at, string? radioThatChanged)
+    {
+        // Every radio's peers, as people: the mesh asked outside its gate, because naming a peer takes it too.
+        List<(string Radio, string Address)> links;
+        lock (_gate)
+        {
+            links = _linkedSince.SelectMany(kv => kv.Value.Keys.Select(a => (kv.Key, a))).ToList();
+        }
+
+        var now = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+        foreach (var (radio, address) in links)
+        {
+            var person = PersonAt(address) ?? address;
+            if (!now.TryGetValue(person, out var radios)) now[person] = radios = new(StringComparer.Ordinal);
+            radios.Add(radio);
+        }
+
+        var moments = new List<LinkMoment>();
+        lock (_gate)
+        {
+            foreach (var (person, radios) in now)
+            {
+                if (_here.TryGetValue(person, out var here))
+                {
+                    _here[person] = (here.Since, radios);
+                    continue;
+                }
+
+                _here[person] = (at, radios);
+                var over = radioThatChanged is not null && radios.Contains(radioThatChanged) ? radioThatChanged : radios.First();
+                moments.Add(new LinkMoment(at, LinkMomentKind.Here, over, person));
+            }
+
+            foreach (var (person, here) in _here.ToArray())
+            {
+                if (now.ContainsKey(person)) continue;
+                _here.Remove(person);
+                var why = radioThatChanged is not null && _lastWord.TryGetValue(radioThatChanged, out var said) ? said : null;
+                moments.Add(new LinkMoment(at, LinkMomentKind.Gone, radioThatChanged, person, at - here.Since, why));
+            }
+        }
+
+        return moments;
+    }
+
+    // Every radio, looked at in turn: a link can end without its radio saying anything, and a peer's name can become
+    // known after it linked.
     private void ReconcileAll()
     {
         try
@@ -985,6 +1110,7 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
             IRadio[] radios;
             lock (_gate) radios = _order.ToArray();
             foreach (var r in radios) Reconcile(r);
+            Keep(Presence(DateTimeOffset.Now, null));
         }
         catch (Exception ex)
         {

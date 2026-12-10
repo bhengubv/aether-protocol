@@ -221,13 +221,17 @@ public interface IRadioMesh
     IReadOnlyCollection<string> LinkedPeople => IsLinked && PeerTag is { } peer ? [peer] : [];
 
     /// <summary>
-    /// Each link this device made or lost while it ran, oldest first, the newest two hundred kept: when, on which radio,
-    /// with whom, and for an end how long it lasted and why.
+    /// How this phone reached others while it ran, oldest first, the newest three hundred kept: when AetherNetService
+    /// started and was unlocked, each radio brought up or not, each link made and lost, and each person here and gone,
+    /// with how long it lasted and why it ended.
     /// </summary>
     /// <remarks>
     /// Read instead of a log: whether two phones reach each other is then a time and a reason, not a guess.
     /// </remarks>
-    IReadOnlyList<LinkChange> Links => [];
+    IReadOnlyList<LinkMoment> Moments => [];
+
+    /// <summary>The people this phone reaches right now, since when and over which radios. No person is here without a link.</summary>
+    IReadOnlyList<PersonHere> People => [];
 
     /// <summary>Raised with a raw, serialized <c>MeshPacket</c> that arrived over a radio.</summary>
     event Action<byte[]>? PacketReceived;
