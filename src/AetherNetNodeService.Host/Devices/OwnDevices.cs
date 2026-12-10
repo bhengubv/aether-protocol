@@ -49,7 +49,8 @@ public sealed class OwnDevices
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    private readonly string _path;
+    // Null: held in memory only, never written (InMemory).
+    private readonly string? _path;
     private readonly SealedFiles? _sealed;
     private readonly object _gate = new();
     private List<OwnDevice> _devices = [];
@@ -70,6 +71,17 @@ public sealed class OwnDevices
         _path = Path.Combine(directory, files is null ? PlainFileName : FileName);
         Load();
     }
+
+    private OwnDevices()
+    {
+    }
+
+    /// <summary>
+    /// A list held in memory only, never read from or written to a file: for what must not wait on a disk. A pairing
+    /// test on the dev PC failed when its disk stalled for half a minute: the device showing its code writes this list
+    /// several times before it answers, and the answer missed the test's twenty seconds (2026-12-10).
+    /// </summary>
+    public static OwnDevices InMemory() => new();
 
     /// <summary>Raised when a device is added, changed or removed.</summary>
     public event Action? Changed;
@@ -231,6 +243,7 @@ public sealed class OwnDevices
 
     private void Load()
     {
+        if (_path is null) return;
         var text = _sealed is null ? (File.Exists(_path) ? File.ReadAllText(_path) : null) : _sealed.ReadText(_path);
         if (string.IsNullOrWhiteSpace(text)) return;
 
@@ -249,6 +262,7 @@ public sealed class OwnDevices
 
     private void Save()
     {
+        if (_path is null) return;
         var text = JsonSerializer.Serialize(new StoredFile
         {
             Version = 1,

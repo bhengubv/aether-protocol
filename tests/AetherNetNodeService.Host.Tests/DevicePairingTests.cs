@@ -903,7 +903,11 @@ public class DevicePairingTests
             var tag = (await identity.GetOrMintAsync()).Value;
             var messaging = new FakeMessaging(tag);
             var radio = new FakeRadioMesh(tag);
-            var devices = new OwnDevices(NewDir());
+
+            // In memory, as the identity is: a handshake between nodes in this process must not wait on the disk. On the
+            // dev PC a half-minute disk stall held these writes past the twenty seconds the nodes wait for an answer,
+            // and a pairing that was never wrong failed (2026-12-10). The tests of the list on disk keep their files.
+            var devices = OwnDevices.InMemory();
             var contacts = new FakeContacts();
             var asked = new List<string>();
             var pairing = new DevicePairing(identity, messaging, radio, devices, contacts,
