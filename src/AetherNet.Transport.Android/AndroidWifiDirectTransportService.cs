@@ -1100,6 +1100,7 @@ public sealed class AndroidWifiDirectTransportService
         // Handshake: announce our rotating address. Who we are arrives later, inside the session.
         await WriteFrameAsync(stream, System.Text.Encoding.UTF8.GetBytes("ERID:" + CurrentAddress())).ConfigureAwait(false);
         string? peerUhid = null;
+        var heard = 0L;
         try
         {
             while (!_disposed)
@@ -1122,10 +1123,14 @@ public sealed class AndroidWifiDirectTransportService
                 }
                 if (peerUhid is null) continue;
 
-                // Logged because a packet that leaves one phone and never appears on the other is
-                // otherwise indistinguishable from one that was never sent — and both ends reported
-                // success while a message quietly went nowhere.
-                L($"◀ {frame.Length}B from {peerUhid}");
+                // Counted, and said now and then, because a packet that leaves one phone and never appears
+                // on the other is otherwise indistinguishable from one that was never sent — and both ends
+                // reported success while a message quietly went nowhere. Not every frame: each line is this
+                // radio's Status, which the mesh passes on to every app as a change, and fifty frames a
+                // second in a call drowned Aether's screens (AngelDust, 2026-12-10). The first few and every
+                // hundredth, as the Wi-Fi Aware link says its own.
+                heard++;
+                if (heard <= 3 || heard % 100 == 0) L($"◀ frame {heard}: {frame.Length}B from {peerUhid}");
                 DataReceived?.Invoke(peerUhid, frame);
             }
         }

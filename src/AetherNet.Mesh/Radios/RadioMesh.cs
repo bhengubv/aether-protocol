@@ -110,14 +110,15 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
             // conversation forces the question. Wired to InitiateAsync outside the mesh.
             PeerLinked?.Invoke(p);
         };
+        // Packets heard, for the occasional line about them. Each line is the mesh's Changed, and every packet used to be
+        // one, its payload decoded as text: in a call fifty audio frames a second became 150 pushes a second to Aether,
+        // whose screens redrew so often that Hang up and Camera taps were lost (AngelDust, 2026-12-10). The first few and
+        // every hundredth say the traffic flows, as the transports' own frame lines do; a payload is never written out.
+        var heard = 0L;
         r.DataReceived += (from, bytes) =>
         {
-            try
-            {
-                var pkt = PacketSerializer.Deserialize(bytes);
-                Emit($"[{r.Name}] ◀ from {from}: \"{Encoding.UTF8.GetString(pkt.Payload)}\"");
-            }
-            catch { Emit($"[{r.Name}] ◀ {bytes.Length} bytes from {from}"); }
+            var n = Interlocked.Increment(ref heard);
+            if (n <= 3 || n % 100 == 0) Emit($"[{r.Name}] ◀ packet {n} from {from}, {bytes.Length}B");
 
             // Ours, or somebody's we carry? A packet addressed to a contact who is not us goes back
             // out on whichever radio can reach them, one hop shorter, and is NOT delivered upstairs —
