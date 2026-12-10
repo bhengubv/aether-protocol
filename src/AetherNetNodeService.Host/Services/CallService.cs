@@ -120,7 +120,24 @@ public sealed class CallService : IDisposable
         _log = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<CallService>();
 
         if (_radio is not null) _radio.PacketReceived += OnPacket;
+        if (_radio is not null) _radio.Changed += OnLinkChanged;
         _audio.FrameCaptured += OnMicrophoneFrame;
+    }
+
+    // Whether a call can start, and with the camera, as whoever shows calls was last told.
+    private (bool CanCall, string? CannotCallReason, bool CanSendVideo, string? CannotSendVideoReason) _told;
+
+    /// <summary>
+    /// The link came or went, so whether a call can start may have changed: whoever shows the call buttons hears it then,
+    /// not at the next call. A screen that read the call before the two phones linked kept Call and Video call greyed out
+    /// over a link that was up (PixieDust and AngelDust, 2026-12-10). Told only when it changed: the link changes often.
+    /// </summary>
+    private void OnLinkChanged()
+    {
+        var now = (CanCall, CannotCallReason, CanSendVideo, CannotSendVideoReason);
+        if (now == _told) return;
+        _told = now;
+        Raise();
     }
 
     /// <summary>Raised whenever the call's state changes, so the UI can re-render.</summary>
@@ -1637,6 +1654,7 @@ public sealed class CallService : IDisposable
         if (_disposed) return;
         _disposed = true;
         if (_radio is not null) _radio.PacketReceived -= OnPacket;
+        if (_radio is not null) _radio.Changed -= OnLinkChanged;
         if (_video is not null) _video.CaptureChanged -= OnCaptureChanged;
         if (_video is not null) _video.PresenceChanged -= Raise;
         _audio.FrameCaptured -= OnMicrophoneFrame;

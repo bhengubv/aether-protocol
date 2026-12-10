@@ -73,6 +73,27 @@ public sealed class CallEndsForBothTests
         Assert.Null(p.B.Calls.Current);
     }
 
+    // ── whoever shows the call buttons hears when a call becomes possible ──────
+
+    [Fact]
+    public void When_the_link_comes_up_whoever_shows_calls_hears_that_a_call_can_start()
+    {
+        var phone = new Phone("AAAAA-11111");
+        phone.Radio.Peer = new FakeRadioMesh("BBBBB-22222");
+        var told = 0;
+        phone.Calls.Changed += () => told++;
+        Assert.False(phone.Calls.CanCall);
+
+        phone.Radio.Link();
+
+        Assert.True(phone.Calls.CanCall);
+        Assert.True(told > 0, "the link came up and the call buttons were never told a call could start");
+
+        var before = told;
+        phone.Radio.Link();   // the same again: nothing about calls changed, so nothing is said
+        Assert.Equal(before, told);
+    }
+
     // ── each phone keeps the whole call ──────────────────────────────────────
 
     [Fact]
