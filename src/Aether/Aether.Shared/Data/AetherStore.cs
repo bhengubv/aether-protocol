@@ -44,7 +44,7 @@ public record Account(string DisplayName, string Avatar, long RecoveryBackedUpMs
     public bool RecoveryBackedUp { get; init; }
 }
 
-public record CallRecord(string Id, string PeerTag, bool Outgoing, long StartedMs, long ConnectedMs, long EndedMs, string Reason)
+public record CallRecord(string Id, string PeerTag, bool Outgoing, long StartedMs, long ConnectedMs, long EndedMs, string Reason, string? EndedBy = null, string? Why = null)
 {
     public bool Missed { get; init; }
     public bool Connected { get; init; }

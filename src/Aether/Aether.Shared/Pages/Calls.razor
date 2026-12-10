@@ -62,7 +62,8 @@
             : c.Outgoing ? "No answer"
             : "Declined";
 
-        return $"{what} · {When(c.StartedAt)}";
+        // And how it ended, in this phone's own words: who ended it and why, kept with the call.
+        return c.Why is { Length: > 0 } why ? $"{what} · {When(c.StartedAt)} · {why}" : $"{what} · {When(c.StartedAt)}";
     }
 
     /// <summary>Today shows a time, this week a day, older a date. Nobody wants a timestamp.</summary>

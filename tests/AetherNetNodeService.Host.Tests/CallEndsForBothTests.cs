@@ -73,6 +73,57 @@ public sealed class CallEndsForBothTests
         Assert.Null(p.B.Calls.Current);
     }
 
+    // ── each phone keeps the whole call ──────────────────────────────────────
+
+    [Fact]
+    public async Task Each_phone_writes_the_whole_call_with_who_ended_it_and_why()
+    {
+        var p = new Pair();
+        await p.ConnectAsync();
+        await p.A.Calls.HangUpAsync();
+        await Pair.Settle();
+
+        var mine = Assert.Single(p.A.Store.GetCalls());
+        Assert.True(mine.Outgoing);
+        Assert.True(mine.Connected);
+        Assert.Equal(AetherNetNodeService.Host.Data.CallRecord.ByMe, mine.EndedBy);
+        Assert.Equal("you hung up", mine.Why);
+
+        var theirs = Assert.Single(p.B.Store.GetCalls());
+        Assert.False(theirs.Outgoing);
+        Assert.True(theirs.Connected);
+        Assert.Equal(AetherNetNodeService.Host.Data.CallRecord.ByThem, theirs.EndedBy);
+        Assert.Equal("they hung up", theirs.Why);
+    }
+
+    [Fact]
+    public async Task A_call_nobody_answered_is_written_as_nobody_answered()
+    {
+        var p = new Pair();
+        p.B.Calls.RingHereFor = TimeSpan.FromMilliseconds(300);
+        await p.A.Calls.CallAsync(p.B.Tag);
+        await WaitUntil(() => p.B.Calls.Current is null, TimeSpan.FromSeconds(5));
+
+        var rang = Assert.Single(p.B.Store.GetCalls());
+        Assert.True(rang.Missed);
+        Assert.Equal(AetherNetNodeService.Host.Data.CallRecord.ByNobody, rang.EndedBy);
+        Assert.Equal("nobody answered", rang.Why);
+    }
+
+    [Fact]
+    public async Task A_phone_that_left_is_written_as_having_left()
+    {
+        var p = new Pair();
+        p.A.Calls.GoneAfter = TimeSpan.FromMilliseconds(300);
+        await p.ConnectAsync();
+        p.A.Radio.Unlink();
+        await WaitUntil(() => p.A.Calls.Current is null, TimeSpan.FromSeconds(5));
+
+        var call = Assert.Single(p.A.Store.GetCalls());
+        Assert.Equal(AetherNetNodeService.Host.Data.CallRecord.ByThem, call.EndedBy);
+        Assert.StartsWith("they left without hanging up", call.Why);
+    }
+
     private static async Task WaitUntil(Func<bool> done, TimeSpan within)
     {
         var until = DateTime.UtcNow + within;
@@ -86,6 +137,7 @@ public sealed class CallEndsForBothTests
         public FakeSignalProtocol Signal { get; } = new();
         public FakeVideoIo Video { get; } = new();
         public FakeRadioMesh Radio { get; }
+        public AetherNetNodeService.Host.Data.AetherStore Store { get; } = AetherNetNodeService.Host.Data.AetherStore.InMemory();
         public CallService Calls { get; }
 
         public Phone(string tag)
@@ -93,7 +145,7 @@ public sealed class CallEndsForBothTests
             Me = new FakeIdentity(tag);
             Radio = new FakeRadioMesh(tag) { LinkBandwidthBps = 250_000_000 };
             Radio.Radios = [new RadioInfo("Wi-Fi Direct", true)];
-            Calls = new CallService(Me, Signal, new SilentAudio(), Video, radio: Radio);
+            Calls = new CallService(Me, Signal, new SilentAudio(), Video, store: Store, radio: Radio);
         }
 
         public string Tag => Me.AetherTag;

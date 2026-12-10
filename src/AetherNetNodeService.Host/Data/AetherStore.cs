@@ -29,8 +29,19 @@ public sealed record CallRecord(
     long StartedMs,
     long ConnectedMs,
     long EndedMs,
-    string Reason)
+    string Reason,
+    string? EndedBy = null,
+    string? Why = null)
 {
+    /// <summary>The person on this phone ended it.</summary>
+    public const string ByMe = "me";
+
+    /// <summary>The other person ended it: hung up, declined, or left without a word.</summary>
+    public const string ByThem = "them";
+
+    /// <summary>Nobody did: it rang out.</summary>
+    public const string ByNobody = "nobody";
+
     /// <summary>They rang, and nobody picked up.</summary>
     public bool Missed => !Outgoing && ConnectedMs == 0;
 
@@ -430,6 +441,10 @@ public sealed class AetherStore : IDisposable, IPeerRoutingKeyStore, IProxyDirec
             );
             CREATE INDEX IF NOT EXISTS ix_calls_started ON calls (started_ms DESC);
             """);
+
+        // Who ended each call, and why, in the person's words: each phone keeps its own view of the whole call.
+        AddColumnIfMissing("calls", "ended_by", "TEXT");
+        AddColumnIfMissing("calls", "why", "TEXT");
     }
 
     /// <summary>
@@ -594,10 +609,10 @@ public sealed class AetherStore : IDisposable, IPeerRoutingKeyStore, IProxyDirec
         {
             using var cmd = _conn.CreateCommand();
             cmd.CommandText = """
-                INSERT INTO calls (id, peer_tag, outgoing, started_ms, connected_ms, ended_ms, reason)
-                VALUES (@id, @tag, @out, @started, @connected, @ended, @reason)
+                INSERT INTO calls (id, peer_tag, outgoing, started_ms, connected_ms, ended_ms, reason, ended_by, why)
+                VALUES (@id, @tag, @out, @started, @connected, @ended, @reason, @by, @why)
                 ON CONFLICT(id) DO UPDATE SET
-                    connected_ms=@connected, ended_ms=@ended, reason=@reason;
+                    connected_ms=@connected, ended_ms=@ended, reason=@reason, ended_by=@by, why=@why;
                 """;
             cmd.Parameters.AddWithValue("@id", call.Id);
             cmd.Parameters.AddWithValue("@tag", call.PeerTag);
@@ -606,6 +621,8 @@ public sealed class AetherStore : IDisposable, IPeerRoutingKeyStore, IProxyDirec
             cmd.Parameters.AddWithValue("@connected", call.ConnectedMs);
             cmd.Parameters.AddWithValue("@ended", call.EndedMs);
             cmd.Parameters.AddWithValue("@reason", call.Reason);
+            cmd.Parameters.AddWithValue("@by", (object?)call.EndedBy ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("@why", (object?)call.Why ?? DBNull.Value);
             cmd.ExecuteNonQuery();
         }
     }
@@ -617,7 +634,7 @@ public sealed class AetherStore : IDisposable, IPeerRoutingKeyStore, IProxyDirec
         {
             using var cmd = _conn.CreateCommand();
             cmd.CommandText = """
-                SELECT id, peer_tag, outgoing, started_ms, connected_ms, ended_ms, reason
+                SELECT id, peer_tag, outgoing, started_ms, connected_ms, ended_ms, reason, ended_by, why
                 FROM calls ORDER BY started_ms DESC LIMIT @limit;
                 """;
             cmd.Parameters.AddWithValue("@limit", limit);
@@ -627,7 +644,8 @@ public sealed class AetherStore : IDisposable, IPeerRoutingKeyStore, IProxyDirec
             while (r.Read())
                 list.Add(new CallRecord(
                     r.GetString(0), r.GetString(1), r.GetInt64(2) != 0,
-                    r.GetInt64(3), r.GetInt64(4), r.GetInt64(5), r.GetString(6)));
+                    r.GetInt64(3), r.GetInt64(4), r.GetInt64(5), r.GetString(6),
+                    r.IsDBNull(7) ? null : r.GetString(7), r.IsDBNull(8) ? null : r.GetString(8)));
             return list;
         }
     }
@@ -641,7 +659,7 @@ public sealed class AetherStore : IDisposable, IPeerRoutingKeyStore, IProxyDirec
         {
             using var cmd = _conn.CreateCommand();
             cmd.CommandText = """
-                SELECT id, peer_tag, outgoing, started_ms, connected_ms, ended_ms, reason
+                SELECT id, peer_tag, outgoing, started_ms, connected_ms, ended_ms, reason, ended_by, why
                 FROM calls WHERE peer_tag = @tag ORDER BY started_ms DESC LIMIT @limit;
                 """;
             cmd.Parameters.AddWithValue("@tag", peerTag);
@@ -652,7 +670,8 @@ public sealed class AetherStore : IDisposable, IPeerRoutingKeyStore, IProxyDirec
             while (r.Read())
                 list.Add(new CallRecord(
                     r.GetString(0), r.GetString(1), r.GetInt64(2) != 0,
-                    r.GetInt64(3), r.GetInt64(4), r.GetInt64(5), r.GetString(6)));
+                    r.GetInt64(3), r.GetInt64(4), r.GetInt64(5), r.GetString(6),
+                    r.IsDBNull(7) ? null : r.GetString(7), r.IsDBNull(8) ? null : r.GetString(8)));
             return list;
         }
     }

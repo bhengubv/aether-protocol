@@ -287,6 +287,7 @@ public sealed class CallService : IDisposable
         _pendingVideo = withVideo;
 
         var voice = Voice();
+        _ending = null;
         Current = await voice.PlaceAsync(peerTag, Offered, cancellationToken).ConfigureAwait(false);
 
         // The media key is NOT sent here. The offer is very often the first thing this pair has ever
@@ -349,6 +350,7 @@ public sealed class CallService : IDisposable
         if (Current is null || Current.Id != session.Id || Current.State != CallState.Outgoing) return;
 
         T($"{peerTag} did not answer after {RingFor.TotalSeconds:0}s — giving up");
+        _ending = (AetherNetNodeService.Host.Data.CallRecord.ByNobody, "nobody answered");
         await HangUpAsync(HangupReason.Timeout).ConfigureAwait(false);
     }
 
@@ -389,6 +391,7 @@ public sealed class CallService : IDisposable
 
         if (!await StartAudioAsync(cancellationToken).ConfigureAwait(false))
         {
+            _ending = (AetherNetNodeService.Host.Data.CallRecord.ByMe, "this phone could not start its microphone");
             await HangUpAsync(HangupReason.NetworkFailure, cancellationToken).ConfigureAwait(false);
             return;
         }
@@ -407,6 +410,7 @@ public sealed class CallService : IDisposable
     public async Task DeclineAsync(CancellationToken cancellationToken = default)
     {
         if (Current is not { State: CallState.Incoming } session) return;
+        _ending = (AetherNetNodeService.Host.Data.CallRecord.ByMe, "you declined");
         await Voice().DeclineAsync(session.Id, HangupReason.Declined, cancellationToken).ConfigureAwait(false);
         await EndAsync().ConfigureAwait(false);
     }
@@ -429,6 +433,15 @@ public sealed class CallService : IDisposable
     /// </summary>
     public async Task HangUpAsync(HangupReason reason = HangupReason.Normal, CancellationToken cancellationToken = default)
     {
+        // Who ended it and why, unless whatever ended it already said: this phone's view of the whole call.
+        _ending ??= reason switch
+        {
+            HangupReason.Timeout => (AetherNetNodeService.Host.Data.CallRecord.ByNobody, "nobody answered"),
+            HangupReason.Declined => (AetherNetNodeService.Host.Data.CallRecord.ByMe, "you declined"),
+            HangupReason.NetworkFailure => (AetherNetNodeService.Host.Data.CallRecord.ByMe, "the call could not carry on from this phone"),
+            _ => (AetherNetNodeService.Host.Data.CallRecord.ByMe, "you hung up"),
+        };
+
         if (Current is not { } session)
         {
             _log.LogInformation("hang up ({Reason}) with no call to end", reason);
@@ -1370,6 +1383,7 @@ public sealed class CallService : IDisposable
 
         Current = session;
         _startedAt = DateTime.UtcNow;   // a call that is never answered still happened
+        _ending = null;
         T($"incoming call from {session.CallerUhid}");
         _audio.StartRinging(session.CallerUhid);
         _ = StopRingingWhenItIsOverAsync(session);
@@ -1390,6 +1404,12 @@ public sealed class CallService : IDisposable
     /// a caller who had already stopped (PixieDust and AngelDust, 2026-12-10).
     /// </summary>
     internal TimeSpan RingHereFor { get; set; } = RingFor + TimeSpan.FromSeconds(15);
+
+    // Who ended the call and why, in the person's words, as soon as whatever ended it knows: written with the call.
+    private (string By, string Why)? _ending;
+
+    // Whether this phone placed the call: the side that rang never answered it.
+    private bool IAmTheCallerOf(VoiceCallSession session) => string.Equals(session.CallerUhid, _me.AetherTag, StringComparison.Ordinal);
 
     // When a frame from the other phone was last heard, in ticks; and the watch on the call that reads it.
     private long _lastHeardTicks;
@@ -1420,6 +1440,7 @@ public sealed class CallService : IDisposable
                     if (_radio is { } radio && radio.LinkedPeople.Contains(peer)) continue;   // muted, not gone
 
                     T($"{peer} has gone: no sound from them for {quiet.TotalSeconds:0} s and no link with them — the call is over");
+                    _ending = (AetherNetNodeService.Host.Data.CallRecord.ByThem, $"they left without hanging up: nothing heard from them and no link for {quiet.TotalSeconds:0} s");
                     await HangUpAsync(HangupReason.NetworkFailure).ConfigureAwait(false);
                     return;
                 }
@@ -1437,6 +1458,7 @@ public sealed class CallService : IDisposable
             await Task.Delay(RingHereFor).ConfigureAwait(false);
             if (Current is not { State: CallState.Incoming } now || now.Id != session.Id) return;
             T($"{session.CallerUhid} rang for {RingHereFor.TotalSeconds:0} s and the call never connected — it is over here too");
+            _ending = (AetherNetNodeService.Host.Data.CallRecord.ByNobody, "nobody answered");
             await HangUpAsync(HangupReason.Timeout).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -1468,6 +1490,7 @@ public sealed class CallService : IDisposable
         // is the point: this side can speak the moment it hears they picked up.
         if (!await StartAudioAsync(CancellationToken.None).ConfigureAwait(false))
         {
+            _ending = (AetherNetNodeService.Host.Data.CallRecord.ByMe, "this phone could not start its microphone");
             await HangUpAsync(HangupReason.NetworkFailure).ConfigureAwait(false);
             return;
         }
@@ -1489,6 +1512,17 @@ public sealed class CallService : IDisposable
     private void OnCallEnded(object? sender, VoiceCallSession session)
     {
         if (Current?.Id != session.Id) return;
+
+        // Ended by nothing on this phone: the other person did, and their goodbye says how.
+        _ending ??= session.HangupReason switch
+        {
+            HangupReason.Declined => (AetherNetNodeService.Host.Data.CallRecord.ByThem, "they declined"),
+            HangupReason.Busy => (AetherNetNodeService.Host.Data.CallRecord.ByThem, "they were on another call"),
+            HangupReason.Timeout => (AetherNetNodeService.Host.Data.CallRecord.ByNobody, "nobody answered"),
+            HangupReason.NetworkFailure => (AetherNetNodeService.Host.Data.CallRecord.ByThem, "the call dropped on their side"),
+            _ when session.ConnectedAt is null && !IAmTheCallerOf(session) => (AetherNetNodeService.Host.Data.CallRecord.ByThem, "they stopped calling before you answered"),
+            _ => (AetherNetNodeService.Host.Data.CallRecord.ByThem, "they hung up"),
+        };
         T($"call ended ({session.HangupReason})");
         _ = EndAsync();
     }
@@ -1523,7 +1557,9 @@ public sealed class CallService : IDisposable
                     ? new DateTimeOffset(c, TimeSpan.Zero).ToUnixTimeMilliseconds()
                     : 0,
                 EndedMs: DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                Reason: call.HangupReason.ToString()));
+                Reason: call.HangupReason.ToString(),
+                EndedBy: _ending?.By,
+                Why: _ending?.Why));
         }
         catch (Exception ex)
         {
@@ -1536,6 +1572,7 @@ public sealed class CallService : IDisposable
     {
         Interlocked.Exchange(ref _theirLeaving, null)?.Cancel();
         RecordCall();             // write it down before the state it describes is cleared
+        _ending = null;
         StopRinging();
         _audio.StopRinging();     // answered, declined, or they gave up — either way, stop making noise
         _audio.ReleaseCall();     // and let the phone go back to being an ordinary phone

@@ -108,7 +108,7 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
         _selected ??= r;
         r.Status += s =>
         {
-            lock (_gate) _lastWord[r.Name] = s;
+            lock (_gate) _lastWord[r.Name] = (s, DateTimeOffset.Now);
             Emit($"[{r.Name}] {s}");
             Reconcile(r);
         };
@@ -939,7 +939,7 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
     // the reason a link that ends is given; and each person here, with when they came and over which radios.
     private readonly Dictionary<string, Dictionary<string, DateTimeOffset>> _linkedSince = new(StringComparer.Ordinal);
     private readonly List<LinkMoment> _moments = new();
-    private readonly Dictionary<string, string> _lastWord = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (string Word, DateTimeOffset At)> _lastWord = new(StringComparer.Ordinal);
     private readonly Dictionary<string, (DateTimeOffset Since, HashSet<string> Radios)> _here = new(StringComparer.Ordinal);
     private Timer? _linkWatch;
     private const int MomentsKept = 300;
@@ -1036,7 +1036,10 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
             {
                 if (now.Contains(address)) continue;
                 held.Remove(address);
-                _lastWord.TryGetValue(r.Name, out var why);
+
+                // The radio's last word is the reason only if it was said after this link started: a word from before
+                // is about something else, and "gone: linked with them" was the radio's link message, not why it went.
+                var why = _lastWord.TryGetValue(r.Name, out var last) && last.At >= since ? last.Word : null;
                 (seen ??= []).Add((address, false, at - since, why));
             }
         }
@@ -1093,7 +1096,9 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
             {
                 if (now.ContainsKey(person)) continue;
                 _here.Remove(person);
-                var why = radioThatChanged is not null && _lastWord.TryGetValue(radioThatChanged, out var said) ? said : null;
+                var why = radioThatChanged is not null && _lastWord.TryGetValue(radioThatChanged, out var said) && said.At >= here.Since
+                    ? said.Word
+                    : null;
                 moments.Add(new LinkMoment(at, LinkMomentKind.Gone, radioThatChanged, person, at - here.Since, why));
             }
         }
