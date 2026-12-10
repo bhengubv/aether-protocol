@@ -1,5 +1,6 @@
-@using Aether.Shared.Services
-@inject CallService Calls
+@using Aether.Shared.State.Calls
+@using AetherNet.Voice.Models
+@inject Fluxor.IState<CallsState> CallsStore
 @implements IDisposable
 
 @*
@@ -27,7 +28,14 @@
         _tick = new System.Threading.Timer(
             _ => InvokeAsync(StateHasChanged), null, TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(1));
 
-    private string Text => Calls.Duration is { } d ? Clock(d) : Idle;
+    // Counted here from when the call connected, so the clock moves every second between the service's words about the
+    // call; what the service last said stands in only when it did not say when.
+    private string Text => CallsStore.Value switch
+    {
+        { Current: { State: CallState.Connected, ConnectedAt: { } at } } => Clock(DateTime.UtcNow - at),
+        { Duration: { } d } => Clock(d),
+        _ => Idle,
+    };
 
     /// <summary>
     /// mm:ss, and h:mm:ss once a call has been going long enough to deserve it.

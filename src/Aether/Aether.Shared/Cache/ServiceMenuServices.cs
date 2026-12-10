@@ -1,4 +1,5 @@
 // The app's side of AetherNetService's menu (NodeOp): what the app's container hands its pages, made with the classes.
+using Fluxor;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Aether.Shared.Cache;
@@ -9,12 +10,15 @@ public static class ServiceMenuServices
     public static IServiceCollection AddServiceMenu(this IServiceCollection services)
     {
         services.AddSingleton<ServiceMenu>();
+
+        // The app's state: what the service last said, as feature states the screens read and its pushes replace.
+        // Scoped, as Fluxor makes it, so only things in the screens' scope may dispatch (State/ServicePushes.razor).
+        services.AddFluxor(options => options.ScanAssemblies(typeof(ServiceMenu).Assembly));
         services.AddSingleton<global::Aether.Shared.Services.MeshLabService>();
         services.AddSingleton<global::Aether.Shared.Data.AetherStore>();
         services.AddSingleton<global::Aether.Shared.Services.AppHandout>();
         services.AddSingleton<global::Aether.Shared.Services.AttachmentService>();
         services.AddSingleton<global::Aether.Shared.Services.AwareService>();
-        services.AddSingleton<global::Aether.Shared.Services.CallService>();
         services.AddSingleton<global::Aether.Shared.Services.Cast.CastService>();
         services.AddSingleton<global::Aether.Shared.Services.ChatService>();
         services.AddSingleton<global::Aether.Shared.Services.ContactService>();

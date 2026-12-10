@@ -5,7 +5,7 @@
 @using AetherNet.Streaming.Models
 @implements IDisposable
 @inject AetherStore Store
-@inject CallService Calls
+@inject Fluxor.IState<Aether.Shared.State.Calls.CallsState> CallsStore
 @inject NavigationManager Nav
 @inject ContactService Contacts
 @inject InviteLinks Invites
@@ -91,7 +91,7 @@
     /// wizard. Nothing else in the app makes sense before that.
     protected override void OnInitialized()
     {
-        Calls.Changed += OnCallChanged;
+        CallsStore.StateChanged += OnCallChanged;
         Watch.Invited += OnWatchInvited;
 
         // Somebody scanned an invite. This is the only path that carries a public key, and until it
@@ -146,7 +146,7 @@
         if (firstRender && Video is WebVideoIo web) web.Attach(JS, InvokeAsync);
     }
 
-    private void OnCallChanged() => _ = InvokeAsync(StateHasChanged);
+    private void OnCallChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
 
     /// <summary>Somebody nearby started watching and invited this phone — surface it wherever we are.</summary>
     private WatchSession? _watchInvite;
@@ -218,7 +218,7 @@
 
     public void Dispose()
     {
-        Calls.Changed -= OnCallChanged;
+        CallsStore.StateChanged -= OnCallChanged;
         Watch.Invited -= OnWatchInvited;
         Invites.Arrived -= OnInvite;
         Tapped.Touched -= OnTouched;

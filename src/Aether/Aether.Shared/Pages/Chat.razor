@@ -5,7 +5,9 @@
 @implements IDisposable
 @inject ChatService Messages
 @inject ContactService Contacts
-@inject CallService Calls
+@using Aether.Shared.State.Calls
+@inject Fluxor.IState<CallsState> CallsStore
+@inject Fluxor.IDispatcher Dispatcher
 @inject IRadioMesh Radio
 @inject IMediaCapture Recorder
 @inject IFilePicker Picker
@@ -354,7 +356,7 @@
         Messages.Changed += OnChanged;
         Contacts.Changed += OnChanged;
         Radio.Changed += OnChanged;
-        Calls.Changed += OnChanged;
+        CallsStore.StateChanged += OnCallsChanged;
         Recorder.Ticked += OnTicked;
         Recorder.Capped += OnCapped;
 
@@ -406,12 +408,15 @@
     /// currently thinks is there does not change who can read it.
     /// </para>
     /// </summary>
+    /// <summary>The call as AetherNetService last said it.</summary>
+    private CallsState Calls => CallsStore.Value;
+
     private bool CanCall => Calls.Current is null && Radio.IsLinked && _secure && Calls.CanCall;
 
-    private Task Call() => Calls.CallAsync(Peer);
+    private void Call() => Dispatcher.Dispatch(new PlaceCallAction(Peer));
 
     /// <summary>Place the call already in video — the camera comes on the moment they answer.</summary>
-    private Task CallVideo() => Calls.CallAsync(Peer, withVideo: true);
+    private void CallVideo() => Dispatcher.Dispatch(new PlaceCallAction(Peer, WithVideo: true));
 
     protected override async Task OnParametersSetAsync()
     {
@@ -452,6 +457,8 @@
     }
 
     private void OnChanged() => _ = InvokeAsync(() => { Refresh(); StateHasChanged(); });
+
+    private void OnCallsChanged(object? sender, EventArgs e) => OnChanged();
 
     private void Refresh()
     {
@@ -809,7 +816,7 @@
         Messages.Changed -= OnChanged;
         Contacts.Changed -= OnChanged;
         Radio.Changed -= OnChanged;
-        Calls.Changed -= OnChanged;
+        CallsStore.StateChanged -= OnCallsChanged;
         Recorder.Ticked -= OnTicked;
         Recorder.Capped -= OnCapped;
         _statusTick?.Dispose();

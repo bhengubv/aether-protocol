@@ -28,6 +28,9 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.0" />
+    <!-- The cache layer: what AetherNetService last said, held as Fluxor feature states, the way txtMe holds its own. -->
+    <PackageReference Include="Fluxor" Version="6.9.0" />
+    <PackageReference Include="Fluxor.Blazor.Web" Version="6.9.0" />
   </ItemGroup>
 
   <!-- No AetherNet package: the app is a thin client. Everything its pages show comes from AetherNetService through the

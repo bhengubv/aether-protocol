@@ -336,8 +336,39 @@ public sealed class AndroidServiceCall : IServiceCall, INodeConnector
     {
         protected override bool OnTransact(int code, Parcel? data, Parcel? reply, int flags)
         {
-            owner.Told?.Invoke(code, data?.CreateByteArray() ?? []);
+            var body = data?.CreateByteArray() ?? [];
+            Heard(code, body.Length);
+            owner.Told?.Invoke(code, body);
             return true;
         }
+    }
+
+    // Each kind of push from AetherNetService since the last line about it, and when that line was written.
+    private static readonly object HeardGate = new();
+    private static readonly Dictionary<int, (int Since, long SaidAt)> HeardKinds = new();
+
+    // Each kind of push is written the first time it arrives, then at most every five seconds with how many came since.
+    // A screen that does not change when the service says it changed has to show whether the word arrived at all:
+    // AngelDust (2026-12-10) rang in the service for an incoming call that never reached Aether's screen.
+    private static void Heard(int code, int bytes)
+    {
+        var now = global::System.Environment.TickCount64;
+        int since;
+        lock (HeardGate)
+        {
+            if (HeardKinds.TryGetValue(code, out var was) && now - was.SaidAt < 5000)
+            {
+                HeardKinds[code] = (was.Since + 1, was.SaidAt);
+                return;
+            }
+
+            since = was.Since;
+            HeardKinds[code] = (0, now);
+        }
+
+        var op = (AetherNetNodeService.Ipc.NodeOp)code;
+        global::Android.Util.Log.Info(CallsTag, since > 0
+            ? $"told {op} ({bytes} bytes), and {since} more since the last line about it"
+            : $"told {op} ({bytes} bytes)");
     }
 }

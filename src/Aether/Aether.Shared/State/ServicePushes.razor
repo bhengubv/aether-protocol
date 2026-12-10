@@ -1,0 +1,64 @@
+@using Aether.Shared.Cache
+@using Aether.Shared.State.Calls
+@using AetherNetNodeService.Ipc
+@using Fluxor
+@using Microsoft.Extensions.Logging
+@implements IDisposable
+@inject IServiceCall Line
+@inject IDispatcher Dispatcher
+@inject ILogger<ServicePushes> Log
+
+@*  What AetherNetService pushes, taken into the app's state.
+
+    The pushes arrive on a binder thread, through singletons that outlive every screen. Fluxor's store belongs to the
+    screens' scope, and a singleton that dispatched would reach a store that no screen reads, silently. So they come in
+    here: a component in the screens' own scope, drawn once at the root, that dispatches each one.  *@
+
+@code {
+    // What each class last pushed. A push that says nothing new is not dispatched, so no screen redraws for it.
+    private readonly Dictionary<NodeOp, byte[]> _last = new();
+
+    protected override void OnInitialized()
+    {
+        Line.Told += OnTold;
+        Line.Connected += OnConnected;
+        if (Line.IsConnected) ReadAll();
+    }
+
+    // Reached the service, the first time or again after it went away: what it said before is no longer known to be true.
+    private void OnConnected()
+    {
+        lock (_last) _last.Clear();
+        ReadAll();
+    }
+
+    private void ReadAll() => Dispatcher.Dispatch(new ReadCallsAction());
+
+    private void OnTold(int code, byte[] body)
+    {
+        var op = (NodeOp)code;
+        if (op is not NodeOp.EventCall) return;
+
+        lock (_last)
+        {
+            if (_last.TryGetValue(op, out var before) && before.AsSpan().SequenceEqual(body)) return;
+            _last[op] = body;
+        }
+
+        try
+        {
+            if (ServiceMenu.Read<CallsState>(body) is { } said) Dispatcher.Dispatch(new CallsToldAction(said));
+        }
+        catch (Exception ex)
+        {
+            // On a binder thread: a push that cannot be read is said, and must not take the callback down with it.
+            Log.LogWarning(ex, "could not read what AetherNetService said about {Op}", op);
+        }
+    }
+
+    public void Dispose()
+    {
+        Line.Told -= OnTold;
+        Line.Connected -= OnConnected;
+    }
+}

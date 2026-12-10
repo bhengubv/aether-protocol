@@ -147,4 +147,11 @@
        flow and the owner check are the app's own (Platforms/, and Cache/ in the shared project); no AetherNet package,
        and none of its crypto, is in this app. -->
 
+  <!-- Fluxor finds the app's state, reducers and effects by reflection. They are kept whole, so the trimmer cannot take
+       what it never sees called: Release trims, and an effect it removed would leave a tap that does nothing, silently. -->
+  <ItemGroup>
+    <TrimmerRootAssembly Include="Fluxor" />
+    <TrimmerRootAssembly Include="Fluxor.Blazor.Web" />
+    <TrimmerRootAssembly Include="Aether.Shared" />
+  </ItemGroup>
 </Project>

@@ -31,6 +31,10 @@
     instead — no error, no warning, a clean build and a blank screen. That cost a deploy.  *@
 @*  And above the warm-up, AetherNetService: on a phone that has Aether alone, it is fetched first. Only where the
     platform registers the steps (Android); elsewhere the node runs in-process and there is nothing to fetch.  *@
+@*  The app's state, and what AetherNetService pushes into it: above everything below, so they are there whatever is
+    drawn, and written out in full, because a tag Razor cannot resolve is emitted as plain HTML without a word.  *@
+<Fluxor.Blazor.Web.StoreInitializer />
+<Aether.Shared.State.ServicePushes />
 @if (_install is { Step: not NodeInstallStep.Installed })
 {
     <GetAetherNetService Flow="_install" />

@@ -7,6 +7,7 @@ using Aether.Shared.Cache;
 using Aether.Shared.Data;
 using Aether.Shared.Services;
 using Bunit;
+using Fluxor;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -20,7 +21,15 @@ public sealed class RoutesTests : IDisposable
 {
     private readonly Bunit.TestContext _ctx = new();
 
-    public RoutesTests() => _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+    public RoutesTests()
+    {
+        _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+
+        // The root draws the app's state and the listener that fills it from AetherNetService's pushes, whatever else
+        // it draws, so every screen it can show needs the store behind them.
+        _ctx.Services.AddSingleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(Microsoft.Extensions.Logging.Abstractions.NullLogger<>));
+        _ctx.Services.AddFluxor(options => options.ScanAssemblies(typeof(Aether.Shared.State.Calls.CallsState).Assembly));
+    }
 
     public void Dispose() => _ctx.Dispose();
 

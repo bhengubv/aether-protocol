@@ -1,7 +1,9 @@
 @using Aether.Shared.Services
+@using Aether.Shared.State.Calls
 @using AetherNet.Voice.Models
 @implements IDisposable
-@inject CallService Calls
+@inject Fluxor.IState<CallsState> CallsStore
+@inject Fluxor.IDispatcher Dispatcher
 
 @*
     The call, full screen, over everything.
@@ -168,7 +170,12 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
 @code {
     private string Peer => Calls.PeerTag ?? "";
 
-    protected override void OnInitialized() => Calls.Changed += OnChanged;
+    /// <summary>The call as AetherNetService last said it.</summary>
+    private CallsState Calls => CallsStore.Value;
+
+    protected override void OnInitialized() => CallsStore.StateChanged += OnStateChanged;
+
+    private void OnStateChanged(object? sender, EventArgs e) => OnChanged();
 
     /// <summary>
     /// Redraw when something about the call actually changes — NOT on a clock.
@@ -206,9 +213,9 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
     /// as long as the call lasted, and the only way out of it was to hang up.
     /// </para>
     /// </summary>
-    private void Minimise() => Calls.SetMinimised(true);
+    private void Minimise() => Dispatcher.Dispatch(new MinimiseCallAction(true));
 
-    private void Restore() => Calls.SetMinimised(false);
+    private void Restore() => Dispatcher.Dispatch(new MinimiseCallAction(false));
 
     private static string Waiting(VoiceCallSession call) => call.State switch
     {
@@ -218,15 +225,15 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
         _ => "",
     };
 
-    private void ToggleMute() => Calls.SetMuted(!Calls.IsMuted);
+    private void ToggleMute() => Dispatcher.Dispatch(new MuteCallAction(!Calls.IsMuted));
 
     /// <summary>
     /// Turn the camera on or off. Failing to start leaves the voice call untouched — a camera that
     /// will not open must never take a working call down with it.
     /// </summary>
-    private async Task ToggleVideo() => await Calls.SetVideoAsync(!Calls.VideoOn);
+    private void ToggleVideo() => Dispatcher.Dispatch(new SetCallVideoAction(!Calls.VideoOn));
 
-    private void Flip() => Calls.SwitchCamera();
+    private void Flip() => Dispatcher.Dispatch(new SwitchCallCameraAction());
 
     /// <summary>True when either camera is on, and there is therefore a picture to lay out.</summary>
     private bool ShowingVideo => Calls.VideoOn || Calls.TheirVideoOn;
@@ -309,7 +316,7 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
     /// <summary>An AetherTag is already safe for an id; anything else might not be.</summary>
     private static string Safe(string who)
         => new(who.Where(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_').ToArray());
-    private void ToggleSpeaker() => Calls.SpeakerphoneOn = !Calls.SpeakerphoneOn;
+    private void ToggleSpeaker() => Dispatcher.Dispatch(new SetCallSpeakerphoneAction(!Calls.SpeakerphoneOn));
 
     /// <summary>
     /// When this call connected here, so <see cref="HangUp"/> can ignore the tap that answered it.
@@ -335,13 +342,13 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
     /// </summary>
     private static readonly TimeSpan Settle = TimeSpan.FromMilliseconds(900);
 
-    private Task Answer() => Calls.AnswerAsync();
-    private Task Decline() => Calls.DeclineAsync();
+    private void Answer() => Dispatcher.Dispatch(new AnswerCallAction());
+    private void Decline() => Dispatcher.Dispatch(new DeclineCallAction());
 
-    private Task HangUp()
+    private void HangUp()
     {
-        if (_connectedAt is { } at && DateTime.UtcNow - at < Settle) return Task.CompletedTask;
-        return Calls.HangUpAsync();
+        if (_connectedAt is { } at && DateTime.UtcNow - at < Settle) return;
+        Dispatcher.Dispatch(new HangUpCallAction());
     }
 
     /// <summary>
@@ -364,7 +371,7 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
 
     public void Dispose()
     {
-        Calls.Changed -= OnChanged;
+        CallsStore.StateChanged -= OnStateChanged;
         _idle?.Cancel();
         _idle?.Dispose();
     }
