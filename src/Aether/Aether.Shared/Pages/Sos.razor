@@ -3,7 +3,10 @@
 @using AetherNet.Models
 @implements IDisposable
 @inject SosService Emergency
-@inject IIdentityService Me
+@inject Fluxor.IState<global::Aether.Shared.State.Said.SosState> SosSaid
+@inject Fluxor.IState<global::Aether.Shared.State.Said.IdentityState> IdentitySaid
+<Aether.Shared.State.Said.RedrawOn State="@SosSaid" Redraw="@StateHasChanged" />
+<Aether.Shared.State.Said.RedrawOn State="@IdentitySaid" Redraw="@StateHasChanged" />
 
 <PageTitle>Aether — SOS</PageTitle>
 
@@ -35,11 +38,11 @@
     }
     else
     {
-        <button class="sos-btn" @onclick="Arm" disabled="@(!Emergency.CanSend)">
+        <button class="sos-btn" @onclick="Arm" disabled="@(!SosSaid.Value.CanSend)">
             <span class="sos-big">SOS</span>
             <span class="sos-small">Tap, then confirm</span>
         </button>
-        @if (!Emergency.CanSend)
+        @if (!SosSaid.Value.CanSend)
         {
             <p class="warn">This build has no radio, so it can't send an SOS.</p>
         }
@@ -66,10 +69,10 @@
     private bool _busy;
 
     private SosAlert? Mine =>
-        Emergency.Active.FirstOrDefault(a => string.Equals(a.SenderUhid, Me.AetherTag, StringComparison.Ordinal));
+        SosSaid.Value.Active.FirstOrDefault(a => string.Equals(a.SenderUhid, IdentitySaid.Value.AetherTag, StringComparison.Ordinal));
 
     private IReadOnlyList<SosAlert> Incoming =>
-        Emergency.Active.Where(a => !string.Equals(a.SenderUhid, Me.AetherTag, StringComparison.Ordinal)).ToArray();
+        SosSaid.Value.Active.Where(a => !string.Equals(a.SenderUhid, IdentitySaid.Value.AetherTag, StringComparison.Ordinal)).ToArray();
 
     protected override void OnInitialized() => Emergency.Changed += OnChanged;
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);

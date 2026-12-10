@@ -1,6 +1,10 @@
 @page "/lab/watch-together"
 @using Aether.Shared.Services.Lab
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.WatchTogetherLabState> WatchTogetherLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@WatchTogetherLabSaid" Redraw="@StateHasChanged" />
+@if (WatchTogetherLabSaid.Value.Known)
+{
 
 @* Everyone watching the same thing, in step, with nobody in the middle. Alice hosts; Bob and Charlie
    follow. Every command below is the real WatchTogetherService: the host's play/pause/seek/speed floods
@@ -48,7 +52,7 @@
         <span class="wt-label">Speed</span>
         @foreach (var s in _speeds)
         {
-            <button class="btn wt-seg @(Lab.Speed == s ? "on" : null)" disabled="@(!_hosting)"
+            <button class="btn wt-seg @(WatchTogetherLabSaid.Value.Speed == s ? "on" : null)" disabled="@(!_hosting)"
                     @onclick="() => RunAsync(() => Lab.SetSpeedAsync(s))">×@(s.ToString("0.##"))</button>
         }
     </section>
@@ -62,12 +66,12 @@
     <section class="wt-chip">
         <div class="wt-chip-head">
             <span class="wt-chip-title">Chip in for the stream</span>
-            @if (Lab.HasPool)
+            @if (WatchTogetherLabSaid.Value.HasPool)
             {
-                <span class="wt-chip-amt @(Lab.PoolFunded ? "done" : null)">R@(Lab.PoolCollected.ToString("0")) / R@(Lab.PoolTarget.ToString("0"))@(Lab.PoolFunded ? " · funded" : "")</span>
+                <span class="wt-chip-amt @(WatchTogetherLabSaid.Value.PoolFunded ? "done" : null)">R@(WatchTogetherLabSaid.Value.PoolCollected.ToString("0")) / R@(WatchTogetherLabSaid.Value.PoolTarget.ToString("0"))@(WatchTogetherLabSaid.Value.PoolFunded ? " · funded" : "")</span>
             }
         </div>
-        @if (!Lab.HasPool)
+        @if (!WatchTogetherLabSaid.Value.HasPool)
         {
             <button class="btn" disabled="@(!_hosting)" @onclick="() => RunAsync(Lab.StartChipInAsync)">Open a chip-in (R150)</button>
         }
@@ -75,8 +79,8 @@
         {
             <div class="wt-chip-bar"><div class="wt-chip-fill" style="width:@(Pct)%"></div></div>
             <div class="wt-controls">
-                <button class="btn" disabled="@Lab.PoolFunded" @onclick='() => RunAsync(() => Lab.ContributeAsync("Bob", 50m))'>Bob +R50</button>
-                <button class="btn" disabled="@Lab.PoolFunded" @onclick='() => RunAsync(() => Lab.ContributeAsync("Charlie", 50m))'>Charlie +R50</button>
+                <button class="btn" disabled="@WatchTogetherLabSaid.Value.PoolFunded" @onclick='() => RunAsync(() => Lab.ContributeAsync("Bob", 50m))'>Bob +R50</button>
+                <button class="btn" disabled="@WatchTogetherLabSaid.Value.PoolFunded" @onclick='() => RunAsync(() => Lab.ContributeAsync("Charlie", 50m))'>Charlie +R50</button>
             </div>
         }
     </section>
@@ -95,6 +99,8 @@
         }
     </section>
 </div>
+
+}
 
 @code {
     private readonly WatchTogetherLabService Lab = new();
@@ -116,10 +122,10 @@
     {
         _nodes = Lab.Nodes();
         _log = Lab.Snapshot();
-        _hosting = Lab.IsHosting;
+        _hosting = WatchTogetherLabSaid.Value.IsHosting;
     }
 
-    private int Pct => Lab.PoolTarget <= 0 ? 0 : (int)Math.Min(100, decimal.ToDouble(Lab.PoolCollected / Lab.PoolTarget * 100));
+    private int Pct => WatchTogetherLabSaid.Value.PoolTarget <= 0 ? 0 : (int)Math.Min(100, decimal.ToDouble(WatchTogetherLabSaid.Value.PoolCollected / WatchTogetherLabSaid.Value.PoolTarget * 100));
 
     private async Task RunAsync(Func<Task> act) => await act();
 

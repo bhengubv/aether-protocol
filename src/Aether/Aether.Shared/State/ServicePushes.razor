@@ -1,5 +1,6 @@
 @using Aether.Shared.Cache
 @using Aether.Shared.State.Calls
+@using Aether.Shared.State.Said
 @using AetherNetNodeService.Ipc
 @using Fluxor
 @using Microsoft.Extensions.Logging
@@ -8,6 +9,7 @@
 @inject IDispatcher Dispatcher
 @inject ILogger<ServicePushes> Log
 @inject IStore Store
+@inject ServiceMenu Menu
 
 @*  What AetherNetService pushes, taken into the app's state.
 
@@ -23,7 +25,9 @@
     {
         Line.Told += OnTold;
         Line.Connected += OnConnected;
-        if (Line.IsConnected) ReadAll();
+        Menu.Stale += OnStale;
+        Menu.StateTakesPushes = true;
+        if (Line.IsConnected) ReadAll(again: []);
         _ = SayWhenReadyAsync();
     }
 
@@ -42,17 +46,49 @@
     }
 
     // Reached the service, the first time or again after it went away: what it said before is no longer known to be true.
+    // Everything is forgotten and asked for again, a Lab's too when its page is open.
     private void OnConnected()
     {
         lock (_last) _last.Clear();
-        ReadAll();
+        var open = Store.Features.Values
+            .Select(f => f.GetState())
+            .OfType<ISaid>()
+            .Where(said => said.Known && SaidRegistry.ByState.TryGetValue(said.GetType(), out var e) && !e.AskOnConnect)
+            .Select(said => SaidRegistry.ByState[said.GetType()].Changed)
+            .ToList();
+        Dispatcher.Dispatch(new ForgetSaidAction(null));
+        ReadAll(open);
     }
 
-    private void ReadAll() => Dispatcher.Dispatch(new ReadCallsAction());
+    private void ReadAll(IReadOnlyList<NodeOp> again)
+    {
+        Dispatcher.Dispatch(new ReadCallsAction());
+        Dispatcher.Dispatch(new ReadCallHistoryAction());
+        foreach (var entry in SaidRegistry.All.Where(e => e.AskOnConnect)) Dispatcher.Dispatch(new AskSaidAction(entry.Changed));
+        foreach (var changed in again) Dispatcher.Dispatch(new AskSaidAction(changed));
+    }
+
+    // A page asked a class to do something, or made a Lab afresh: its state asks the service again.
+    private void OnStale(NodeOp changed, bool afresh)
+    {
+        if (afresh)
+        {
+            lock (_last) _last.Remove(changed);
+            Dispatcher.Dispatch(new ForgetSaidAction(changed));
+        }
+
+        Dispatcher.Dispatch(new AskSaidAction(changed));
+    }
 
     private void OnTold(int code, byte[] body)
     {
         var op = (NodeOp)code;
+        if (SaidRegistry.ByChanged.TryGetValue(op, out var entry))
+        {
+            TellSaid(entry, body);
+            return;
+        }
+
         if (op is not NodeOp.EventCall) return;
 
         lock (_last)
@@ -77,9 +113,36 @@
         }
     }
 
+    // What a class holds, as its push said: into its state, unless it says what the last push said.
+    private void TellSaid(SaidRegistry.Entry entry, byte[] body)
+    {
+        bool same;
+        lock (_last)
+        {
+            same = _last.TryGetValue(entry.Changed, out var before) && before.AsSpan().SequenceEqual(body);
+            _last[entry.Changed] = body;
+        }
+
+        try
+        {
+            if (!same && SaidRegistry.Read(entry, body) is { } said) Dispatcher.Dispatch(new SaidAction(entry.Changed, said));
+        }
+        catch (Exception ex)
+        {
+            // On a binder thread: a push that cannot be read is said, and must not take the callback down with it.
+            Log.LogWarning(ex, "could not read what AetherNetService said about {Op}", entry.Changed);
+        }
+
+        // Then the classes hear it, the state already holding it. Every push, the same as the last one too: a class's
+        // push can mean more than its state (a chat's says a message arrived; its state is who can be shared with).
+        Menu.Forward(entry.Changed, body);
+    }
+
     public void Dispose()
     {
         Line.Told -= OnTold;
         Line.Connected -= OnConnected;
+        Menu.Stale -= OnStale;
+        Menu.StateTakesPushes = false;
     }
 }

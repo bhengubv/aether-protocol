@@ -13,14 +13,8 @@ public sealed class FilesLabService : global::System.IDisposable
         _menu = global::Aether.Shared.Cache.ServiceMenu.Now;
         _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.NewFiles, null);
         _menu.Told += OnTold;
+        _menu.AskAfresh(global::AetherNetNodeService.Ipc.NodeOp.EventFiles);
     }
-
-    private Shown Now => _menu.Held<Shown>(global::AetherNetNodeService.Ipc.NodeOp.GetFiles, global::AetherNetNodeService.Ipc.NodeOp.EventFiles);
-    public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.FilesLabService.LogLine> Log => Now.Log;
-    public global::Aether.Shared.Services.Lab.FilesLabService.PublishView? Published => Now.Published;
-    public global::Aether.Shared.Services.Lab.FilesLabService.DownloadReport? Report => Now.Report;
-    public bool Running => Now.Running;
-    public global::Aether.Shared.Services.Lab.FilesLabService.ShuffleView? Shuffle => Now.Shuffle;
 
     public void Dispose()
     {
@@ -30,29 +24,29 @@ public sealed class FilesLabService : global::System.IDisposable
 
     public bool[] HaveSnapshot()
     {
-        var answer = _menu.Call<bool[]>(global::AetherNetNodeService.Ipc.NodeOp.FilesHaveSnapshot, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventFiles);
+        var answer = _menu.Call<bool[]>(global::AetherNetNodeService.Ipc.NodeOp.FilesHaveSnapshot, null);
         return answer;
     }
 
     public string HolderOf(int chunkIndex)
     {
-        var answer = _menu.Call<string>(global::AetherNetNodeService.Ipc.NodeOp.FilesHolderOf, new { chunkIndex }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventFiles);
+        var answer = _menu.Call<string>(global::AetherNetNodeService.Ipc.NodeOp.FilesHolderOf, new { chunkIndex });
         return answer;
     }
 
     public void Publish(int sizeKb)
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.FilesPublish, new { sizeKb }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventFiles);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.FilesPublish, new { sizeKb }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventFiles);
     }
 
     public void RunChunkShuffle()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.FilesRunChunkShuffle, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventFiles);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.FilesRunChunkShuffle, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventFiles);
     }
 
     public async global::System.Threading.Tasks.Task RunDownloadAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.FilesRunDownload, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventFiles);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.FilesRunDownload, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventFiles);
     }
 
     public event global::System.Action? Changed;
@@ -63,16 +57,6 @@ public sealed class FilesLabService : global::System.IDisposable
         {
             case global::AetherNetNodeService.Ipc.NodeOp.EventFiles: Changed?.Invoke(); break;
         }
-    }
-
-    // What the service last said this holds.
-    private sealed class Shown
-    {
-        public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.FilesLabService.LogLine> Log { get; init; } = default!;
-        public global::Aether.Shared.Services.Lab.FilesLabService.PublishView? Published { get; init; }
-        public global::Aether.Shared.Services.Lab.FilesLabService.DownloadReport? Report { get; init; }
-        public bool Running { get; init; }
-        public global::Aether.Shared.Services.Lab.FilesLabService.ShuffleView? Shuffle { get; init; }
     }
 
     public record DownloadReport(int ChunksFetched, int ChunksResumed, int Retries, int SegmentSteals, int MaxParallelism, int FromSeederA, int FromSeederB, bool Verified, long ElapsedMs);

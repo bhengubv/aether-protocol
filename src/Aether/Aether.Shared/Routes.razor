@@ -11,6 +11,8 @@
 @inject IServiceCall Line
 @inject IJSRuntime JS
 @inject IServiceProvider Services
+@inject Fluxor.IState<global::Aether.Shared.State.Said.WarmUpState> WarmUpSaid
+<Aether.Shared.State.Said.RedrawOn State="@WarmUpSaid" Redraw="@StateHasChanged" />
 
 @*  The warm-up is not a page, and this is where that stops being a lie.
 
@@ -70,7 +72,7 @@ else if (!Line.IsConnected)
         }
     </div>
 }
-else if (!Warm.IsWarm)
+else if (!WarmUpSaid.Value.IsWarm)
 {
     <Warming />
 }

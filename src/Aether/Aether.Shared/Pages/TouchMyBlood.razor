@@ -2,14 +2,18 @@
 @using Aether.Shared.Services
 @using Aether.Shared.Data
 @implements IDisposable
-@inject IIdentityService Me
-@inject IAppShareService App
 @inject ITapShare Tap
 @inject AppHandout Handout
 @inject IWifiDirectGroup Group
 @inject AetherStore Store
 @inject MyPages Mine
 @inject MeshWebService Web
+@inject Fluxor.IState<global::Aether.Shared.State.Said.IdentityState> IdentitySaid
+@inject Fluxor.IState<global::Aether.Shared.State.Said.AppShareState> AppShareSaid
+@inject Fluxor.IState<global::Aether.Shared.State.Said.AppHandoutState> AppHandoutSaid
+<Aether.Shared.State.Said.RedrawOn State="@IdentitySaid" Redraw="@StateHasChanged" />
+<Aether.Shared.State.Said.RedrawOn State="@AppShareSaid" Redraw="@StateHasChanged" />
+<Aether.Shared.State.Said.RedrawOn State="@AppHandoutSaid" Redraw="@StateHasChanged" />
 
 <PageTitle>Aether — Touch My Blood</PageTitle>
 
@@ -17,10 +21,10 @@
     <h1 class="scr-title">Touch My Blood</h1>
     <p class="lede">Give Aether to a friend standing next to you. No shop, no data, no account.</p>
 
-    @if (!App.IsSupported)
+    @if (!AppShareSaid.Value.IsSupported)
     {
         <section class="card">
-            <div class="warn">@(App.UnavailableReason ?? "this phone cannot hand over the app")</div>
+            <div class="warn">@(AppShareSaid.Value.UnavailableReason ?? "this phone cannot hand over the app")</div>
         </section>
     }
     else if (_invite is null)
@@ -37,7 +41,7 @@
                        value="@_name" @oninput="OnName" />
             </label>
             <div class="who-sub">
-                They'll see <strong>@GuestGroup.Label(MyName.OrTag(_name, Me.AetherTag))</strong> on their phone.
+                They'll see <strong>@GuestGroup.Label(MyName.OrTag(_name, IdentitySaid.Value.AetherTag))</strong> on their phone.
             </div>
 
             <button class="primary block" @onclick="StartAsync" disabled="@_busy">
@@ -101,7 +105,7 @@
         </section>
 
         <section class="card status">
-            <div class="row"><span>Taken by</span><strong>@Handout.Served of @AppHandout.MaxHandovers</strong></div>
+            <div class="row"><span>Taken by</span><strong>@AppHandoutSaid.Value.Served of @AppHandout.MaxHandovers</strong></div>
             <div class="row"><span>Open for</span><strong>@Countdown</strong></div>
             <button class="ghost block" @onclick="StopSharing">Stop</button>
         </section>
@@ -177,11 +181,11 @@
     private bool _landed;
     private System.Threading.Timer? _tick;
 
-    private string Size => App.SizeBytes > 0
-        ? $"{App.SizeBytes / (1024 * 1024)} MB"
+    private string Size => AppShareSaid.Value.SizeBytes > 0
+        ? $"{AppShareSaid.Value.SizeBytes / (1024 * 1024)} MB"
         : "—";
 
-    private string Countdown => Handout.Remaining is { TotalSeconds: > 0 } left
+    private string Countdown => AppHandoutSaid.Value.Remaining is { TotalSeconds: > 0 } left
         ? $"{(int)left.TotalMinutes}:{left.Seconds:00}"
         : "closed";
 
@@ -221,7 +225,7 @@
     private void OnDelivered()
     {
         // Everybody who was going to take it has: stop now rather than sit there holding their radio.
-        if (Handout.Served >= AppHandout.MaxHandovers)
+        if (AppHandoutSaid.Value.Served >= AppHandout.MaxHandovers)
         {
             InvokeAsync(() => { StopSharing(); StateHasChanged(); });
             return;
@@ -264,7 +268,7 @@
             // Raise a network with this person's name on it. That name is the whole design: a raw
             // address under a browser's "not secure" warning is a thing people are taught to back
             // away from, and a network called after somebody is a thing they join without thinking.
-            _network = GuestGroup.For(MyName.OrTag(_name, Me.AetherTag));
+            _network = GuestGroup.For(MyName.OrTag(_name, IdentitySaid.Value.AetherTag));
             var hosted = await Group.HostAsync(_network);
 
             if (hosted is null)
@@ -292,9 +296,9 @@
             // Their pictures, fetched now. The server that answers the tap has one shot at drawing
             // this page, and reaching into the mesh while a stranger's browser waits is a page that
             // hangs at the only moment it must not.
-            Handout.Pictures = await PicturesOn(Handout.Card);
+            Handout.Pictures = await PicturesOn(AppHandoutSaid.Value.Card);
 
-            var invite = await Task.Run(() => Handout.Start(from: MyName.OrTag(_name, Me.AetherTag)));
+            var invite = await Task.Run(() => Handout.Start(from: MyName.OrTag(_name, IdentitySaid.Value.AetherTag)));
 
             if (invite is null)
             {
@@ -346,7 +350,7 @@
         // touch if the phones are still together.
         var network = WifiHandover.Message(net.NetworkName, net.Passphrase);
 
-        if (Handout.Package is { Length: > 0 } where)
+        if (AppHandoutSaid.Value.Package is { Length: > 0 } where)
         {
             Tap.ArmSequence(network, Ndef.Uri(where));
             return;
@@ -376,7 +380,7 @@
     {
         // The handout closes itself when the window runs out; the screen should follow it rather than
         // sit there showing a QR code that stopped working a minute ago.
-        if (_invite is not null && Handout.Invite is null) StopSharing();
+        if (_invite is not null && AppHandoutSaid.Value.Invite is null) StopSharing();
         StateHasChanged();
     });
 

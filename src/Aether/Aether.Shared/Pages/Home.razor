@@ -5,8 +5,12 @@
 @inject ContactService Contacts
 @inject ChatService Chat
 @inject NavigationManager Nav
-@inject AetherStore Store
 @inject IRadioMesh Radio
+@inject Fluxor.IState<Aether.Shared.State.Calls.CallHistoryState> History
+@inject Fluxor.IDispatcher Dispatcher
+<Aether.Shared.State.Said.RedrawOn State="@History" Redraw="@StateHasChanged" />
+@inject Fluxor.IState<global::Aether.Shared.State.Said.ContactState> ContactSaid
+<Aether.Shared.State.Said.RedrawOn State="@ContactSaid" Redraw="@StateHasChanged" />
 
 <PageTitle>Aether</PageTitle>
 
@@ -86,14 +90,16 @@
 
     private IReadOnlyList<Row> _people = Array.Empty<Row>();
 
-    /// <summary>Unanswered incoming calls, so the badge can say how many are waiting.</summary>
-    private int _missed;
+    /// <summary>Unanswered incoming calls, so the badge can say how many are waiting: from the record of calls, kept
+    /// in the app's state and read again whenever a call changes, so a call missed with this screen open counts.</summary>
+    private int _missed => History.Value.Missed;
 
     protected override void OnInitialized()
     {
         Contacts.Changed += OnChanged;
         Chat.Changed += OnChanged;
         Radio.Changed += OnChanged;   // a link coming up or dropping changes who is reachable — refresh the dots live
+        if (!History.Value.Known) Dispatcher.Dispatch(new Aether.Shared.State.Calls.ReadCallHistoryAction());
         Refresh();
     }
 
@@ -101,10 +107,9 @@
 
     private void Refresh()
     {
-        _missed = Store.CountMissed();
         var latest = Chat.Latest().ToDictionary(m => m.PeerTag, StringComparer.Ordinal);
 
-        var people = Contacts.Contacts.Select(c => new Row(
+        var people = ContactSaid.Value.Contacts.Select(c => new Row(
             // Title is what you call them — a pinned petname if you gave one, the bare tag otherwise.
             Key: c.Tag, Title: Contacts.DisplayName(c.Tag), IsGroup: false, Contact: c,
             Last: latest.TryGetValue(c.Tag, out var m) ? m : null, Fallback: c.LastSeenMs));
@@ -121,21 +126,44 @@
     private static string Preview(Row row)
     {
         if (row.Last is { } m)
-            return (m.Mine ? "You: " : "") + m.Body;
+            return (m.Mine ? "You: " : "") + Said(m);
         if (row.IsGroup) return "New group — say something";
         if (row.Contact?.IsIncoming == true) return "Wants to connect — add them back";
         if (row.Contact?.IsPending == true) return "Waiting for them to add you back";
         return "Say hello";
     }
 
-    private static string Stamp(long? ms)
+    /// <summary>
+    /// What a message said, for a one-line preview. A picture, a note or a file has no words, and showed as a bare
+    /// "You:" (AngelDust, 2026-12-10); it is named for what it is instead.
+    /// </summary>
+    private static string Said(ChatMessage m) => m.Body is { Length: > 0 } body ? body
+        : m.IsPhoto ? "Photo"
+        : m.IsVoiceNote ? "Voice note"
+        : m.IsVideoNote ? "Video note"
+        : m.IsFile ? "File"
+        : m.HasAttachment ? "Attachment"
+        : "Message";
+
+    /// <summary>
+    /// When, by the calendar rather than by the age: a time today, "Yesterday", a day this week, a date before that.
+    /// By age, a message sent at 21:57 yesterday showed as "21:57" at 17:56 today, which reads as today (AngelDust,
+    /// 2026-12-10).
+    /// </summary>
+    private static string Stamp(long? ms) => ms is null ? "" : Stamp(DateTimeOffset.FromUnixTimeMilliseconds(ms.Value).ToLocalTime(), DateTimeOffset.Now);
+
+    /// <summary>When, as <see cref="Stamp(long?)"/> says it, from <paramref name="now"/>.</summary>
+    public static string Stamp(DateTimeOffset when, DateTimeOffset now)
     {
-        if (ms is null) return "";
-        var when = DateTimeOffset.FromUnixTimeMilliseconds(ms.Value).ToLocalTime();
-        var age = DateTimeOffset.Now - when;
-        if (age < TimeSpan.FromMinutes(1)) return "now";
-        if (age < TimeSpan.FromDays(1)) return when.ToString("HH:mm");
-        return age < TimeSpan.FromDays(7) ? when.ToString("ddd") : when.ToString("dd/MM");
+        if (now - when < TimeSpan.FromMinutes(1) && now >= when) return "now";
+        var days = (now.Date - when.Date).Days;
+        return days switch
+        {
+            <= 0 => when.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
+            1 => "Yesterday",
+            < 7 => when.ToString("ddd", System.Globalization.CultureInfo.InvariantCulture),
+            _ => when.ToString("dd/MM", System.Globalization.CultureInfo.InvariantCulture),
+        };
     }
 
     public void Dispose()
@@ -195,7 +223,7 @@
 
     .fab {
         position: fixed; right: 18px; z-index: 15;
-        bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + 18px);
+        bottom: calc(var(--tab-h) + var(--inset-bottom, env(safe-area-inset-bottom, 0px)) + 18px);
         width: 58px; height: 58px; border-radius: 20px; border: none;
         background: var(--surface-2); color: var(--on-surface-2); --ink: var(--on-surface-2); --ink-2: var(--on-surface-2); --ink-3: var(--on-surface-2); --brand: var(--on-surface-2); border: 1.5px solid var(--on-surface-2); cursor: pointer;
         display: flex; align-items: center; justify-content: center;
@@ -204,7 +232,7 @@
     .fab:active { filter: brightness(.95); }
     .fab svg { width: 25px; height: 25px; }
     /* Starting a group sits above starting a chat — the same gesture, one step further. */
-    .fab-grp { bottom: calc(env(safe-area-inset-bottom) + 150px); background: var(--surface); color: var(--on-surface); --ink: var(--on-surface); --ink-2: var(--on-surface); --ink-3: var(--on-surface); --brand: var(--on-surface); border: 1px solid var(--line); }
+    .fab-grp { bottom: calc(var(--inset-bottom, env(safe-area-inset-bottom, 0px)) + 150px); background: var(--surface); color: var(--on-surface); --ink: var(--on-surface); --ink-2: var(--on-surface); --ink-3: var(--on-surface); --brand: var(--on-surface); border: 1px solid var(--line); }
     .grp { width: 22px; height: 22px; }
     .name.grp-name { font-family: inherit; font-weight: 750; }
 </style>

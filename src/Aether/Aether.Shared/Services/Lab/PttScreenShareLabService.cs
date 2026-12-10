@@ -15,12 +15,9 @@ public sealed class PttScreenShareLabService : global::System.IDisposable
         _menu.Told += OnTold;
     }
 
-    private Shown Now => _menu.Held<Shown>(global::AetherNetNodeService.Ipc.NodeOp.GetPttScreenShare, global::AetherNetNodeService.Ipc.NodeOp.EventPttScreenShare);
-    public global::Aether.Shared.Services.Lab.PttScreenShareLabService.HeaderView? LastHeader => Now.LastHeader;
-
     public void ClearLog()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.PttScreenShareClearLog, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventPttScreenShare);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.PttScreenShareClearLog, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventPttScreenShare);
     }
 
     public void Dispose()
@@ -31,29 +28,29 @@ public sealed class PttScreenShareLabService : global::System.IDisposable
 
     public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.PttScreenShareLabService.NodeView> Nodes()
     {
-        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.PttScreenShareLabService.NodeView>>(global::AetherNetNodeService.Ipc.NodeOp.PttScreenShareNodes, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventPttScreenShare);
+        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.PttScreenShareLabService.NodeView>>(global::AetherNetNodeService.Ipc.NodeOp.PttScreenShareNodes, null);
         return answer;
     }
 
     public async global::System.Threading.Tasks.Task PushToTalkAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.PttScreenSharePushToTalk, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventPttScreenShare);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.PttScreenSharePushToTalk, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventPttScreenShare);
     }
 
     public async global::System.Threading.Tasks.Task ShareScreenAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.PttScreenShareShareScreen, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventPttScreenShare);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.PttScreenShareShareScreen, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventPttScreenShare);
     }
 
     public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.PttScreenShareLabService.LogLine> Snapshot()
     {
-        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.PttScreenShareLabService.LogLine>>(global::AetherNetNodeService.Ipc.NodeOp.PttScreenShareSnapshot, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventPttScreenShare);
+        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.PttScreenShareLabService.LogLine>>(global::AetherNetNodeService.Ipc.NodeOp.PttScreenShareSnapshot, null);
         return answer;
     }
 
     public void Start()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.PttScreenShareStart, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventPttScreenShare);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.PttScreenShareStart, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventPttScreenShare);
     }
 
     public event global::System.Action? Changed;
@@ -64,12 +61,6 @@ public sealed class PttScreenShareLabService : global::System.IDisposable
         {
             case global::AetherNetNodeService.Ipc.NodeOp.EventPttScreenShare: Changed?.Invoke(); break;
         }
-    }
-
-    // What the service last said this holds.
-    private sealed class Shown
-    {
-        public global::Aether.Shared.Services.Lab.PttScreenShareLabService.HeaderView? LastHeader { get; init; }
     }
 
     public record HeaderView(string Kind, string CallIdShort, string CallIdHex, uint Sequence, string SeqHex, long TimestampMs, string TsHex, string FlagLabel, string FlagHex, int PayloadLen);

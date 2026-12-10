@@ -1,8 +1,11 @@
 @page "/calls"
 @using Aether.Shared.Data
 @using Aether.Shared.Services
-@inject AetherStore Store
+@using Aether.Shared.State.Calls
+@inject Fluxor.IState<CallHistoryState> History
+@inject Fluxor.IDispatcher Dispatcher
 @inject NavigationManager Nav
+<Aether.Shared.State.Said.RedrawOn State="@History" Redraw="@StateHasChanged" />
 
 <PageTitle>Aether — calls</PageTitle>
 
@@ -45,9 +48,12 @@
 </div>
 
 @code {
-    private IReadOnlyList<CallRecord> _calls = Array.Empty<CallRecord>();
+    private IReadOnlyList<CallRecord> _calls => History.Value.Calls;
 
-    protected override void OnInitialized() => _calls = Store.GetCalls();
+    protected override void OnInitialized()
+    {
+        if (!History.Value.Known) Dispatcher.Dispatch(new ReadCallHistoryAction());
+    }
 
     private static string Kind(CallRecord c) => c.Missed ? "missed" : c.Outgoing ? "out" : "in";
 
@@ -57,13 +63,15 @@
     /// </summary>
     private static string Describe(CallRecord c)
     {
-        var what = c.Missed ? "Missed"
-            : c.Connected ? (c.Outgoing ? "Outgoing" : "Incoming")
+        var what = c.Connected ? (c.Outgoing ? "Outgoing" : "Incoming")
+            : c.Declined ? "Declined"
             : c.Outgoing ? "No answer"
-            : "Declined";
+            : "Missed";
 
-        // And how it ended, in this phone's own words: who ended it and why, kept with the call.
-        return c.Why is { Length: > 0 } why ? $"{what} · {When(c.StartedAt)} · {why}" : $"{what} · {When(c.StartedAt)}";
+        // And how it ended, in this phone's own words: who ended it and why, kept with the call. Unless the first word
+        // already says it: "Declined · you declined" and "Missed · you didn't answer" say one thing twice.
+        var said = c.Declined || (!c.Connected && c.EndedBy == "nobody");
+        return !said && c.Why is { Length: > 0 } why ? $"{what} · {When(c.StartedAt)} · {why}" : $"{what} · {When(c.StartedAt)}";
     }
 
     /// <summary>Today shows a time, this week a day, older a date. Nobody wants a timestamp.</summary>

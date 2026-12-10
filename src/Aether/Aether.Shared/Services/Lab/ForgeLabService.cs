@@ -13,13 +13,8 @@ public sealed class ForgeLabService : global::System.IDisposable
         _menu = global::Aether.Shared.Cache.ServiceMenu.Now;
         _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.NewForge, null);
         _menu.Told += OnTold;
+        _menu.AskAfresh(global::AetherNetNodeService.Ipc.NodeOp.EventForge);
     }
-
-    private Shown Now => _menu.Held<Shown>(global::AetherNetNodeService.Ipc.NodeOp.GetForge, global::AetherNetNodeService.Ipc.NodeOp.EventForge);
-    public global::System.Collections.Generic.IReadOnlyCollection<string> LearnedByGossip => Now.LearnedByGossip;
-    public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.ForgeLabService.LogLine> Log => Now.Log;
-    public global::AetherNet.Forge.Models.ForgeStats? StatsA => Now.StatsA;
-    public global::AetherNet.Forge.Models.ForgeStats? StatsB => Now.StatsB;
 
     public void Dispose()
     {
@@ -29,28 +24,28 @@ public sealed class ForgeLabService : global::System.IDisposable
 
     public async global::System.Threading.Tasks.Task FetchOnBAsync(string packageId, int times)
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.ForgeFetchOnB, new { packageId, times }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventForge);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.ForgeFetchOnB, new { packageId, times }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventForge);
     }
 
     public void Init()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.ForgeInit, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventForge);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.ForgeInit, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventForge);
     }
 
     public async global::System.Threading.Tasks.Task<global::AetherNet.Forge.Models.ForgeEntry?> LookupOnBAsync(string packageId)
     {
-        var answer = await _menu.CallAsync<global::AetherNet.Forge.Models.ForgeEntry?>(global::AetherNetNodeService.Ipc.NodeOp.ForgeLookupOnB, new { packageId }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventForge);
+        var answer = await _menu.CallAsync<global::AetherNet.Forge.Models.ForgeEntry?>(global::AetherNetNodeService.Ipc.NodeOp.ForgeLookupOnB, new { packageId }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventForge);
         return answer;
     }
 
     public async global::System.Threading.Tasks.Task PublishOnAAsync(string packageId, int sizeKb)
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.ForgePublishOnA, new { packageId, sizeKb }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventForge);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.ForgePublishOnA, new { packageId, sizeKb }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventForge);
     }
 
     public async global::System.Threading.Tasks.Task SeedStarterSetAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.ForgeSeedStarterSet, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventForge);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.ForgeSeedStarterSet, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventForge);
     }
 
     public event global::System.Action? Changed;
@@ -61,15 +56,6 @@ public sealed class ForgeLabService : global::System.IDisposable
         {
             case global::AetherNetNodeService.Ipc.NodeOp.EventForge: Changed?.Invoke(); break;
         }
-    }
-
-    // What the service last said this holds.
-    private sealed class Shown
-    {
-        public global::System.Collections.Generic.IReadOnlyCollection<string> LearnedByGossip { get; init; } = default!;
-        public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.ForgeLabService.LogLine> Log { get; init; } = default!;
-        public global::AetherNet.Forge.Models.ForgeStats? StatsA { get; init; }
-        public global::AetherNet.Forge.Models.ForgeStats? StatsB { get; init; }
     }
 
     public record LogLine(string Who, string Text);

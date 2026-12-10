@@ -29,19 +29,24 @@ public static class MediaBitrate
     /// </summary>
     /// <remarks>
     /// <para>
-    /// 400 kbps, which is the WebRTC reference figure for H.264 webcam at 640x360 — the size the
-    /// browser actually captures at. It was 800 kbps, chosen for a 1280x720 picture this app no
-    /// longer sends, and adaptation climbs to the ceiling on a healthy link, so every call was running
-    /// at twice what it needed. Measured on device: the encoder reported 800000 while the negotiated
-    /// picture was 360x640.
+    /// 1.2 Mbps, for the 1280x720 picture a phone sends when its encoder takes it (aether-video.js): about what
+    /// H.264 Baseline needs at fifteen frames a second for a face to stay sharp on a phone's screen.
     /// </para>
     /// <para>
-    /// It also has to fit the radio. Wi-Fi Direct measured about 2.5 Mbps total and carries BOTH
-    /// directions plus the voice, so 800 kbps each way was well over a megabit and a half of the
-    /// budget spent on a picture that looks no better for it.
+    /// It was 400 kbps for a 640x360 picture, sized for Wi-Fi Direct, which measured about 2.5 Mbps for both
+    /// directions and the voice. Two phones on the same Wi-Fi network or on Wi-Fi Aware were held to that too,
+    /// and the picture was blocky: "very low bitrate" (PixieDust and AngelDust, 2026-12-10). A ceiling is not
+    /// what is sent: <see cref="Video"/> starts at <see cref="VideoStartBps"/>, climbs only while the link is
+    /// comfortable and halves as soon as it strains, so a link that cannot carry this never gets it.
     /// </para>
     /// </remarks>
-    public const int VideoCeilingBps = 400_000;
+    public const int VideoCeilingBps = 1_200_000;
+
+    /// <summary>
+    /// Where video starts: enough for a clear picture at once, low enough that a link which turns out to be Wi-Fi
+    /// Direct is not flooded before it has had a second to say so.
+    /// </summary>
+    public const int VideoStartBps = 600_000;
 
     /// <summary>
     /// Below this, video is worse than nothing: too blocky to read a face and still enough traffic to
@@ -73,7 +78,7 @@ public static class MediaBitrate
         var share = Math.Max(people - 1, 1);
         var ceiling = Math.Max(VideoCeilingBps / share, VideoFloorBps);
 
-        if (current <= 0) current = ceiling;
+        if (current <= 0) current = Math.Min(VideoStartBps, ceiling);
 
         var next = strain switch
         {

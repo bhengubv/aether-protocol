@@ -144,6 +144,7 @@ public class CallHistoryTests : IDisposable
         _store.SaveCall(Call(outgoing: false, connected: 0));    // missed
         _store.SaveCall(Call(outgoing: false, connected: 2_000)); // answered
         _store.SaveCall(Call(outgoing: true, connected: 0));      // they did not answer me
+        _store.SaveCall(Call(outgoing: false, connected: 0, reason: "Declined")); // seen, and turned down
 
         Assert.Equal(2, _store.CountMissed());
     }

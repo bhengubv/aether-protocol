@@ -205,6 +205,16 @@
         })();
     </script>
 
+    <!-- How much of the page the phone's own bars cover, from the app, for a WebView that does not report it as
+         env(safe-area-inset-*): the stylesheet's --inset-top and --inset-bottom take the larger of the two. -->
+    <script>
+        window.aetherSystemBars = function (top, bottom) {
+            var s = document.documentElement.style;
+            s.setProperty('--sys-top', top + 'px');
+            s.setProperty('--sys-bottom', bottom + 'px');
+        };
+    </script>
+
     <!-- A conversation is read from the bottom: the newest message is the one you want, so the thread
          always opens and stays at the end rather than at the first thing ever said. -->
     <script>

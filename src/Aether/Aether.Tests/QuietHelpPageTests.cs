@@ -46,6 +46,7 @@ public class QuietHelpPageTests : IDisposable
     public void ItOffersBothWaysAndWillNotStartWithNobodyChosen()
     {
         _node.Report = new HelpReport { Mine = new HelpState { Why = "nobody chosen to ask yet" } };
+        _ctx.StartStore();
         var page = _ctx.RenderComponent<QuietHelp>();
 
         Assert.Contains("Ask for help, quietly", page.Markup);
@@ -58,6 +59,7 @@ public class QuietHelpPageTests : IDisposable
     public void WithSomebodyChosenTheTapAsksTheNode()
     {
         _node.Report = Running(on: false);
+        _ctx.StartStore();
         var page = _ctx.RenderComponent<QuietHelp>();
 
         page.FindAll("button.about").First(b => b.TextContent.Contains("Ask for help")).Click();
@@ -69,6 +71,7 @@ public class QuietHelpPageTests : IDisposable
     public void ARunningSessionShowsItsReachAndTheWayToStopIt()
     {
         _node.Report = Running(on: true, reached: 2, guardians: 3, nearby: true, lat: -26.2041, accuracy: 9);
+        _ctx.StartStore();
         var page = _ctx.RenderComponent<QuietHelp>();
 
         Assert.Contains("You asked for help", page.Markup);
@@ -84,6 +87,7 @@ public class QuietHelpPageTests : IDisposable
     public void WithNoPositionItSaysSoRatherThanLookingEmpty()
     {
         _node.Report = Running(on: true, reached: 1, guardians: 1);
+        _ctx.StartStore();
         var page = _ctx.RenderComponent<QuietHelp>();
 
         Assert.Contains("No position yet", page.Markup);
@@ -114,6 +118,7 @@ public class QuietHelpPageTests : IDisposable
                 },
             ],
         };
+        _ctx.StartStore();
         var page = _ctx.RenderComponent<QuietHelp>();
 
         Assert.Contains("Asking you for help", page.Markup);
@@ -128,6 +133,7 @@ public class QuietHelpPageTests : IDisposable
     {
         _store.UpsertContact(Sipho.Value!, null, byMe: true, byThem: true, via: "test", displayName: "Sipho");
         _node.Report = new HelpReport { Mine = new HelpState() };
+        _ctx.StartStore();
         var page = _ctx.RenderComponent<QuietHelp>();
 
         var row = page.FindAll("button.about").First(b => b.TextContent.Contains("Sipho"));
@@ -151,6 +157,7 @@ public class QuietHelpPageTests : IDisposable
     public void EveryTriggerSaysWhatOnAndOffMeanAndCanBeTurnedOff()
     {
         _node.Report = new HelpReport { Mine = new HelpState() };
+        _ctx.StartStore();
         var page = _ctx.RenderComponent<QuietHelp>();
 
         Assert.Contains("The power button, five times", page.Markup);
@@ -179,6 +186,7 @@ public class QuietHelpPageTests : IDisposable
                 ],
             },
         };
+        _ctx.StartStore();
         var page = _ctx.RenderComponent<QuietHelp>();
 
         Assert.Contains("needs a 16-bit Bluetooth service ID registered to us", page.Markup);
@@ -198,6 +206,7 @@ public class QuietHelpPageTests : IDisposable
         service.AddSingleton(_ => new QuietHelpService(node: null));
         ctx.Services.AddServiceInProcess(service);
 
+        ctx.StartStore();
         var page = ctx.RenderComponent<QuietHelp>();
         Assert.Contains("needs AetherNetService", page.Markup);
         Assert.All(page.FindAll("button.qhelp-ask"), b => Assert.True(b.HasAttribute("disabled")));
@@ -345,6 +354,7 @@ public class QuietHelpPageTests : IDisposable
             },
         };
 
+        _ctx.StartStore();
         var page = _ctx.RenderComponent<QuietHelp>();
 
         // The reason, on this screen, not buried in Settings — and what it costs, in plain words.
@@ -374,6 +384,7 @@ public class QuietHelpPageTests : IDisposable
             },
         };
 
+        _ctx.StartStore();
         var page = _ctx.RenderComponent<QuietHelp>();
         page.FindAll("button.about").First(b => b.TextContent.Contains("Put it right")).Click();
 
@@ -397,6 +408,7 @@ public class QuietHelpPageTests : IDisposable
                 NearbyFixable = true,
             },
         };
+        _ctx.StartStore();
         var page = _ctx.RenderComponent<QuietHelp>();
         page.FindAll("button.about").First(b => b.TextContent.Contains("Put it right")).Click();
 
@@ -430,6 +442,7 @@ public class QuietHelpPageTests : IDisposable
         _ctx.Services.AddSingleton<AetherNetNodeService.Client.IAetherNetServiceSettings>(new FakeServiceSettings());
         _node.Report = new HelpReport { Mine = new HelpState { Guardians = [new HelpGuardian(Sipho, "Sipho")] } };
 
+        _ctx.StartStore();
         var page = _ctx.RenderComponent<QuietHelp>();
 
         Assert.DoesNotContain("Phones next to you cannot hear you yet", page.Markup);
@@ -515,6 +528,7 @@ public class QuietHelpPageTests : IDisposable
             },
         };
 
+        _ctx.StartStore();
         var page = _ctx.RenderComponent<QuietHelp>();
 
         Assert.Contains("In two halves", page.Markup);

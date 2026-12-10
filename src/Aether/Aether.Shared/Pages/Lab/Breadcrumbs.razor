@@ -2,6 +2,10 @@
 @using AetherNet.Space.Models
 @using Aether.Shared.Services.Lab
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.BreadcrumbsLabState> BreadcrumbsLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@BreadcrumbsLabSaid" Redraw="@StateHasChanged" />
+@if (BreadcrumbsLabSaid.Value.Known)
+{
 
 @* Geo-pinned community noticeboards, standing up live in this page. Eighty-one phones, one per block of
    a geohash grid, each a real in-process node running the real aether-space breadcrumb service. Drop a
@@ -23,18 +27,18 @@
         <div class="bc-drop-row">
             <label class="bc-ttl">
                 TTL
-                <select @bind="_ttl" disabled="@_lab.Busy">
+                <select @bind="_ttl" disabled="@BreadcrumbsLabSaid.Value.Busy">
                     <option value="24">24 h</option>
                     <option value="72">72 h</option>
                     <option value="168">168 h (1 week)</option>
                 </select>
             </label>
-            <button class="btn ink" disabled="@_lab.Busy" @onclick="() => Drop(BreadcrumbType.Notice)">Drop notice</button>
-            <button class="btn ghost" disabled="@_lab.Busy" @onclick="() => Drop(BreadcrumbType.Emergency)">Drop emergency</button>
+            <button class="btn ink" disabled="@BreadcrumbsLabSaid.Value.Busy" @onclick="() => Drop(BreadcrumbType.Notice)">Drop notice</button>
+            <button class="btn ghost" disabled="@BreadcrumbsLabSaid.Value.Busy" @onclick="() => Drop(BreadcrumbType.Emergency)">Drop emergency</button>
         </div>
     </section>
 
-    @if (_lab.Current is { } cur)
+    @if (BreadcrumbsLabSaid.Value.Current is { } cur)
     {
         <section class="bc-now">
             <div class="bc-now-main">
@@ -172,6 +176,8 @@
     .bc-line.on { opacity: 1; font-weight: 700; color: var(--brand); }
     .bc-empty { font-style: italic; opacity: .5; }
 </style>
+
+}
 
 @code {
     private BreadcrumbsLabService _lab = default!;

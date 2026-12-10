@@ -7,7 +7,7 @@
         display: flex;
         position: sticky;
         top: 0;
-        height: env(safe-area-inset-top);
+        height: var(--inset-top, env(safe-area-inset-top, 0px));
         background-color: #f7f7f7;
         width: 100%;
         z-index: 1;

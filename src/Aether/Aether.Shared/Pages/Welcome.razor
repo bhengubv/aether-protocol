@@ -4,7 +4,6 @@
 @using Aether.Shared.Services
 @using Microsoft.Extensions.DependencyInjection
 @using Microsoft.Extensions.Logging
-@inject IIdentityService Me
 @inject IRadioSetup Radios
 @inject ContactService Contacts
 @inject AetherStore Store
@@ -12,6 +11,8 @@
 @inject IServiceProvider Services
 @implements IDisposable
 @implements AetherNetNodeService.IAetherNodeEvents
+@inject Fluxor.IState<global::Aether.Shared.State.Said.IdentityState> IdentitySaid
+<Aether.Shared.State.Said.RedrawOn State="@IdentitySaid" Redraw="@StateHasChanged" />
 
 <PageTitle>Aether — set up</PageTitle>
 
@@ -32,8 +33,8 @@
             <div class="pane">
                 <div class="idcard">
                     <span class="id-label">This is you</span>
-                    <span class="id-tag">@Me.AetherTag</span>
-                    <span class="id-note">@Me.ProtectionDescription</span>
+                    <span class="id-tag">@IdentitySaid.Value.AetherTag</span>
+                    <span class="id-note">@IdentitySaid.Value.ProtectionDescription</span>
                 </div>
                 <h1>Your name on Aether</h1>
                 <p class="lede">Nobody assigned it and nobody can take it — it comes from a key that
@@ -356,9 +357,9 @@
 
 <style>
     .wiz { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); z-index: 60; }
-    .wiz-body { flex: 1 1 auto; overflow-y: auto; scrollbar-width: none; padding: max(env(safe-area-inset-top), 28px) 22px 8px; }
+    .wiz-body { flex: 1 1 auto; overflow-y: auto; scrollbar-width: none; padding: max(var(--inset-top, env(safe-area-inset-top, 0px)), 28px) 22px 8px; }
     .wiz-body::-webkit-scrollbar { display: none; }
-    .wiz-foot { flex: 0 0 auto; padding: 12px 22px calc(env(safe-area-inset-bottom) + 18px); display: flex; flex-direction: column; gap: 14px; }
+    .wiz-foot { flex: 0 0 auto; padding: 12px 22px calc(var(--inset-bottom, env(safe-area-inset-bottom, 0px)) + 18px); display: flex; flex-direction: column; gap: 14px; }
 
     .pane { display: flex; flex-direction: column; gap: 14px; padding-top: 12px; max-width: 560px; margin: 0 auto; }
     .pane h1 { font-size: 1.9rem; font-weight: 830; letter-spacing: -0.02em; color: var(--ink); }

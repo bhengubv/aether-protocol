@@ -14,6 +14,7 @@
 @inject ChatService Chat
 @inject IVideoIo Video
 @inject IJSRuntime JS
+@inject IServiceProvider Provider
 @inject WatchService Watch
 
 <div class="app">
@@ -144,6 +145,32 @@
         // every JavaScript call happens on. Frames arrive on radio threads, so without this the
         // busiest path in the app was calling the WebView from the wrong thread twenty times a second.
         if (firstRender && Video is WebVideoIo web) web.Attach(JS, InvokeAsync);
+
+        // What the phone's bars cover, told to the page for a WebView that does not say so (see ISystemBars).
+        if (firstRender && Provider.GetService(typeof(ISystemBars)) is ISystemBars bars)
+        {
+            _bars = bars;
+            _bars.Changed += OnBarsChanged;
+            _ = TellBarsAsync();
+        }
+    }
+
+    private ISystemBars? _bars;
+
+    private void OnBarsChanged() => _ = InvokeAsync(TellBarsAsync);
+
+    private async Task TellBarsAsync()
+    {
+        if (_bars is null) return;
+        var (top, bottom) = _bars.Covered;
+        try
+        {
+            await JS.InvokeVoidAsync("aetherSystemBars", top, bottom);
+        }
+        catch (Exception)
+        {
+            // The page is going away; the next one is told when it draws.
+        }
     }
 
     private void OnCallChanged(object? sender, EventArgs e) => _ = InvokeAsync(StateHasChanged);
@@ -218,6 +245,7 @@
 
     public void Dispose()
     {
+        if (_bars is not null) _bars.Changed -= OnBarsChanged;
         CallsStore.StateChanged -= OnCallChanged;
         Watch.Invited -= OnWatchInvited;
         Invites.Arrived -= OnInvite;

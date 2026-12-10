@@ -6,6 +6,8 @@
 @inject AttachmentService Attachments
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject Fluxor.IState<global::Aether.Shared.State.Said.WatchState> WatchSaid
+<Aether.Shared.State.Said.RedrawOn State="@WatchSaid" Redraw="@StateHasChanged" />
 
 <PageTitle>Aether — watch together</PageTitle>
 
@@ -13,7 +15,7 @@
     <header class="wt-head">
         <button class="wt-back" @onclick="Leave" aria-label="Leave">Leave</button>
         <span class="wt-title">@(_session?.Title ?? "Watch together")</span>
-        <span class="wt-role">@(Watch.IsHost ? "You're hosting" : "Following")</span>
+        <span class="wt-role">@(WatchSaid.Value.IsHost ? "You're hosting" : "Following")</span>
     </header>
 
     @if (_session is null)
@@ -27,7 +29,7 @@
     else
     {
         <video id="watch-video" class="wt-video" src="@_source" controls playsinline></video>
-        @if (!Watch.IsHost)
+        @if (!WatchSaid.Value.IsHost)
         {
             <div class="wt-hint">The host controls playback — you're in sync with them.</div>
         }
@@ -62,7 +64,7 @@
 
     protected override void OnInitialized()
     {
-        _session = Watch.Current;
+        _session = WatchSaid.Value.Current;
         if (_session is null) { Nav.NavigateTo(""); return; }
         Watch.Changed += OnChanged;
         Watch.Synced += OnSynced;
@@ -71,7 +73,7 @@
 
     private void OnChanged() => _ = InvokeAsync(() =>
     {
-        _session = Watch.Current;
+        _session = WatchSaid.Value.Current;
         if (_session is null) Nav.NavigateTo("");   // the room closed
         else StateHasChanged();
     });
@@ -96,7 +98,7 @@
 
         // The host reports its own controls; a follower only ever applies what arrives, so only the host
         // binds — no feedback loop between the two.
-        if (_source is not null && Watch.IsHost && !_bound && _mod is not null)
+        if (_source is not null && WatchSaid.Value.IsHost && !_bound && _mod is not null)
         {
             _self ??= DotNetObjectReference.Create(this);
             _bound = await _mod.InvokeAsync<bool>("bind", "watch-video", _self);
@@ -107,7 +109,7 @@
     private void OnSynced(WatchSession s)
     {
         _session = s;
-        if (!Watch.IsHost && _mod is not null)
+        if (!WatchSaid.Value.IsHost && _mod is not null)
             _ = _mod.InvokeVoidAsync("apply", "watch-video", s.PositionMs, s.IsPlaying);
         _ = InvokeAsync(StateHasChanged);
     }
@@ -172,7 +174,7 @@
     .wt { position: fixed; inset: 0; background: #000; color: #fff; z-index: 50; display: flex;
         flex-direction: column; }
     .wt-head { flex: 0 0 auto; display: flex; align-items: center; gap: 12px;
-        padding: max(env(safe-area-inset-top), 28px) 16px 12px; }
+        padding: max(var(--inset-top, env(safe-area-inset-top, 0px)), 28px) 16px 12px; }
     .wt-back { appearance: none; background: transparent; border: 1px solid rgba(255,255,255,.4);
         color: #fff; border-radius: 10px; padding: 8px 14px; font-weight: 700; cursor: pointer; }
     .wt-title { font-weight: 800; font-size: 1.05rem; flex: 1 1 auto; min-width: 0;
@@ -184,7 +186,7 @@
     .wt-hint { text-align: center; font-size: 0.8rem; opacity: .75; padding: 8px; }
 
     .wt-reactions { flex: 0 0 auto; display: flex; gap: 8px; justify-content: center;
-        padding: 12px 12px max(env(safe-area-inset-bottom), 20px); }
+        padding: 12px 12px max(var(--inset-bottom, env(safe-area-inset-bottom, 0px)), 20px); }
     .wt-react { appearance: none; border: none; background: rgba(255,255,255,.12); border-radius: 999px;
         font-size: 1.5rem; width: 54px; height: 54px; cursor: pointer; }
 

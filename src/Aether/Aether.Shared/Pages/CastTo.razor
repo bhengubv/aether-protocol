@@ -192,7 +192,7 @@
 <style>
     .cast { position: fixed; inset: 0; background: var(--bg); color: var(--ink); z-index: 45; display: flex; flex-direction: column; }
     .cast-head { flex: 0 0 auto; display: flex; align-items: center; gap: 12px;
-        padding: max(env(safe-area-inset-top), 28px) 16px 12px; border-bottom: 1px solid var(--line); }
+        padding: max(var(--inset-top, env(safe-area-inset-top, 0px)), 28px) 16px 12px; border-bottom: 1px solid var(--line); }
     .cast-back { appearance: none; border: none; background: transparent; color: var(--ink); cursor: pointer; padding: 4px; margin: -4px; display: flex; }
     .cast-back svg { width: 26px; height: 26px; }
     .cast-title { font-weight: 800; font-size: 1.1rem; }

@@ -1,6 +1,10 @@
 @page "/lab/broadcast"
 @using Aether.Shared.Services.Lab
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.BroadcastLabState> BroadcastLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@BroadcastLabSaid" Redraw="@StateHasChanged" />
+@if (BroadcastLabSaid.Value.Known)
+{
 
 @* One phone in a room goes live; the others tune in. Alice, Bob and Charlie are real Ed25519 nodes on
    the real StreamingService over an in-process wire — the same code the eight SDKs port, only the radio
@@ -27,8 +31,8 @@
                 </div>
                 @if (n.IsPublisher)
                 {
-                    <div class="bc-node-stat">@(Lab.IsLive ? $"live · {Lab.SegmentsPushed} pushed" : "off air")</div>
-                    <div class="bc-node-sub">serving @Lab.SubscriberCount viewer(s)</div>
+                    <div class="bc-node-stat">@(BroadcastLabSaid.Value.IsLive ? $"live · {BroadcastLabSaid.Value.SegmentsPushed} pushed" : "off air")</div>
+                    <div class="bc-node-sub">serving @BroadcastLabSaid.Value.SubscriberCount viewer(s)</div>
                 }
                 else
                 {
@@ -37,7 +41,7 @@
                         else if (n.LastSeq < 0) { <span>subscribed · waiting</span> }
                         else { <span>#@n.LastSeq · @n.SegmentsSeen received</span> }
                     </div>
-                    <button class="bc-mini" disabled="@(!Lab.IsLive || n.Subscribed)"
+                    <button class="bc-mini" disabled="@(!BroadcastLabSaid.Value.IsLive || n.Subscribed)"
                             @onclick="() => RunAsync(() => Lab.SubscribeAsync(n.Name))">Subscribe</button>
                 }
             </div>
@@ -45,25 +49,25 @@
     </section>
 
     <section class="bc-controls">
-        <button class="btn ink" disabled="@Lab.IsLive" @onclick="() => RunAsync(Lab.GoLiveAsync)">Go live</button>
-        <button class="btn ink" disabled="@(!Lab.IsLive)" @onclick="() => RunAsync(Lab.PublishNextSegmentAsync)">Push a segment</button>
-        <button class="btn" disabled="@(!Lab.IsLive)" @onclick="() => RunAsync(Lab.EndAsync)">End</button>
+        <button class="btn ink" disabled="@BroadcastLabSaid.Value.IsLive" @onclick="() => RunAsync(Lab.GoLiveAsync)">Go live</button>
+        <button class="btn ink" disabled="@(!BroadcastLabSaid.Value.IsLive)" @onclick="() => RunAsync(Lab.PublishNextSegmentAsync)">Push a segment</button>
+        <button class="btn" disabled="@(!BroadcastLabSaid.Value.IsLive)" @onclick="() => RunAsync(Lab.EndAsync)">End</button>
         <button class="btn" @onclick="() => Run(Lab.ClearLog)">Clear</button>
     </section>
 
     <section class="bc-abr">
         <div class="bc-abr-head">
             <span class="bc-abr-title">Adaptive bitrate — Profile B (live)</span>
-            <span class="bc-abr-link @(Lab.WillAbandon ? "warn" : null)">link @Lab.BandwidthKbps Kbps</span>
+            <span class="bc-abr-link @(BroadcastLabSaid.Value.WillAbandon ? "warn" : null)">link @BroadcastLabSaid.Value.BandwidthKbps Kbps</span>
         </div>
 
         <input class="bc-range" type="range" min="50" max="12000" step="50"
-               value="@Lab.BandwidthKbps" @onchange="OnBandwidth" />
+               value="@BroadcastLabSaid.Value.BandwidthKbps" @onchange="OnBandwidth" />
 
         <div class="bc-ladder">
-            @foreach (var rung in Lab.Ladder)
+            @foreach (var rung in BroadcastLabSaid.Value.Ladder)
             {
-                var active = Lab.CurrentRung is not null && Lab.CurrentRung.Label == rung.Label;
+                var active = BroadcastLabSaid.Value.CurrentRung is not null && BroadcastLabSaid.Value.CurrentRung.Label == rung.Label;
                 <div class="bc-rung @(active ? "on" : null)">
                     <span class="bc-rung-q">@rung.VideoQuality</span>
                     <span class="bc-rung-l">@rung.Label</span>
@@ -73,8 +77,8 @@
             }
         </div>
         <div class="bc-floor">
-            Floor is @Lab.FloorKbps Kbps. Below it the publisher emits a StreamAbandon instead of a degraded segment —
-            @(Lab.WillAbandon ? "the next push will abandon." : "you are above it.")
+            Floor is @BroadcastLabSaid.Value.FloorKbps Kbps. Below it the publisher emits a StreamAbandon instead of a degraded segment —
+            @(BroadcastLabSaid.Value.WillAbandon ? "the next push will abandon." : "you are above it.")
         </div>
     </section>
 
@@ -92,6 +96,8 @@
         }
     </section>
 </div>
+
+}
 
 @code {
     private readonly BroadcastLabService Lab = new();

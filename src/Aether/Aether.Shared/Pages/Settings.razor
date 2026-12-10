@@ -17,6 +17,12 @@
 @inject AetherNet.Mesh.IRadioMesh Mesh
 @implements IDisposable
 @implements IAetherNodeEvents
+@inject Fluxor.IState<global::Aether.Shared.State.Said.ProxyDirectoryState> ProxyDirectorySaid
+@inject Fluxor.IState<global::Aether.Shared.State.Said.ChatState> ChatSaid
+@inject Fluxor.IState<global::Aether.Shared.State.Said.RadioMeshState> RadioMeshSaid
+<Aether.Shared.State.Said.RedrawOn State="@ProxyDirectorySaid" Redraw="@StateHasChanged" />
+<Aether.Shared.State.Said.RedrawOn State="@ChatSaid" Redraw="@StateHasChanged" />
+<Aether.Shared.State.Said.RedrawOn State="@RadioMeshSaid" Redraw="@StateHasChanged" />
 
 @* How the app behaves — configuration, kept apart from who you are (that is Profile, the You tab). This
    is the home settings finally has: everything that governs the app rather than describes you lives here,
@@ -70,10 +76,10 @@
         <div class="glabel">Relay for your Circle</div>
         <button class="about" @onclick="ToggleGateway" disabled="@_busy">
             <span class="about-body">
-                <span class="about-t">@(Proxies.IsGateway ? "This phone is relaying" : "Relay for your Circle")</span>
+                <span class="about-t">@(ProxyDirectorySaid.Value.IsGateway ? "This phone is relaying" : "Relay for your Circle")</span>
                 <span class="about-s">@GatewayDetail</span>
             </span>
-            <span class="chev">@(Proxies.IsGateway ? "on" : "off")</span>
+            <span class="chev">@(ProxyDirectorySaid.Value.IsGateway ? "on" : "off")</span>
         </button>
     </section>
 
@@ -255,7 +261,7 @@
        because a stranger you can hand a forty-megabyte package to is a stranger with your attention. *@
     <section class="group">
         <div class="glabel">Share Aether</div>
-        @if (Chat.CanShareApp)
+        @if (ChatSaid.Value.CanShareApp)
         {
             <button class="about" @onclick="@(() => Nav.NavigateTo("/share"))">
                 <span class="about-body">
@@ -265,7 +271,7 @@
                 <span class="chev">→</span>
             </button>
 
-            @foreach (var contact in Chat.MutualContacts)
+            @foreach (var contact in ChatSaid.Value.MutualContacts)
             {
                 <button class="about" @onclick="() => ShareWith(contact)" disabled="@_busy">
                     <span class="about-body">
@@ -275,7 +281,7 @@
                     <span class="chev">→</span>
                 </button>
             }
-            @if (Chat.MutualContacts.Count == 0)
+            @if (ChatSaid.Value.MutualContacts.Count == 0)
             {
                 <div class="about"><span class="about-body">
                     <span class="about-t">Nobody to share with yet</span>
@@ -287,7 +293,7 @@
         {
             <div class="about"><span class="about-body">
                 <span class="about-t">Not available on this phone</span>
-                <span class="about-s">@Chat.CannotShareAppReason</span>
+                <span class="about-s">@ChatSaid.Value.CannotShareAppReason</span>
             </span></div>
         }
     </section>
@@ -505,12 +511,12 @@
     private void OpenServiceSettings() => _settingsFailed = !(_serviceSettings?.Open() ?? false);
 
     private string GatewayDetail => _shareNote
-        ?? (Proxies.IsGateway ? "your Circle can reach each other through this phone"
-            : Proxies.Best is { } via ? $"currently relaying through {via}"
+        ?? (ProxyDirectorySaid.Value.IsGateway ? "your Circle can reach each other through this phone"
+            : ProxyDirectorySaid.Value.Best is { } via ? $"currently relaying through {via}"
             : "lets people with no data reach each other through yours");
 
-    private string ShareSize => Chat.AppShareSizeBytes > 0
-        ? $"{Chat.AppShareSizeBytes / (1024 * 1024)} MB"
+    private string ShareSize => ChatSaid.Value.AppShareSizeBytes > 0
+        ? $"{ChatSaid.Value.AppShareSizeBytes / (1024 * 1024)} MB"
         : "the app itself";
 
     protected override async Task OnInitializedAsync()
@@ -542,7 +548,7 @@
     {
         get
         {
-            try { return Mesh.Moments; }
+            try { return RadioMeshSaid.Value.Moments; }
             catch (Exception) { return []; }
         }
     }
@@ -552,7 +558,7 @@
     {
         get
         {
-            try { return Mesh.People; }
+            try { return RadioMeshSaid.Value.People; }
             catch (Exception) { return []; }
         }
     }
@@ -624,7 +630,7 @@
     private async Task ToggleGateway()
     {
         _busy = true;
-        try { await Chat.SetRelayingAsync(!Proxies.IsGateway); }
+        try { await Chat.SetRelayingAsync(!ProxyDirectorySaid.Value.IsGateway); }
         finally { _busy = false; }
     }
 

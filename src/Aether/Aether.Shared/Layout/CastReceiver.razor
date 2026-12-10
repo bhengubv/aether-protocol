@@ -200,7 +200,7 @@
 <style>
     .castrecv { position: fixed; inset: 0; z-index: 60; background: #000; color: #fff; display: flex; flex-direction: column; }
     .cr-top { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 12px;
-        padding: max(env(safe-area-inset-top), 28px) 16px 12px; }
+        padding: max(var(--inset-top, env(safe-area-inset-top, 0px)), 28px) 16px 12px; }
     .cr-title { font-weight: 800; font-size: 1.05rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .cr-close { appearance: none; border: 1px solid rgba(255,255,255,.4); background: transparent; color: #fff;
         border-radius: 10px; padding: 8px 16px; font-weight: 750; cursor: pointer; flex: 0 0 auto; }
@@ -218,5 +218,5 @@
     .cr-bar-fill { height: 100%; background: #fff; border-radius: 999px; transition: width .2s ease; }
     .cr-retry { appearance: none; border: 1px solid rgba(255,255,255,.5); background: transparent; color: #fff;
         border-radius: 10px; padding: 9px 18px; font-weight: 750; cursor: pointer; }
-    .cr-hint { flex: 0 0 auto; text-align: center; font-size: 0.8rem; opacity: .75; padding: 10px max(env(safe-area-inset-bottom), 16px); }
+    .cr-hint { flex: 0 0 auto; text-align: center; font-size: 0.8rem; opacity: .75; padding: 10px max(var(--inset-bottom, env(safe-area-inset-bottom, 0px)), 16px); }
 </style>

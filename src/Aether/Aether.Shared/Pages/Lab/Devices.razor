@@ -2,6 +2,10 @@
 @using Aether.Shared.Services.Lab
 @using DeviceState = Aether.Shared.Services.Lab.DevicesLabService.DeviceState
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.DevicesLabState> DevicesLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@DevicesLabSaid" Redraw="@StateHasChanged" />
+@if (DevicesLabSaid.Value.Known)
+{
 
 @* Adding a device, and taking one away, with no directory to ask.
 
@@ -113,19 +117,21 @@
     .dev-reset { display: flex; }
 </style>
 
+}
+
 @code {
     // The lab runs in AetherNetService; this page shows it and passes on what the person does. The identity keys
     // stay there: this page only sees what each step proved.
     private DevicesLabService _lab = null!;
 
-    private string _userTag => _lab.UserTag;
-    private DeviceState _bState => _lab.BState;
-    private string? _linkInfo => _lab.LinkInfo;
-    private string? _forgeLinkInfo => _lab.ForgeLinkInfo;
-    private string? _revInfo => _lab.RevInfo;
-    private string? _forgeRevInfo => _lab.ForgeRevInfo;
-    private string? _reconInfo => _lab.ReconInfo;
-    private IReadOnlyList<DevicesLabService.DeviceView> _devices => _lab.Devices;
+    private string _userTag => DevicesLabSaid.Value.UserTag;
+    private DeviceState _bState => DevicesLabSaid.Value.BState;
+    private string? _linkInfo => DevicesLabSaid.Value.LinkInfo;
+    private string? _forgeLinkInfo => DevicesLabSaid.Value.ForgeLinkInfo;
+    private string? _revInfo => DevicesLabSaid.Value.RevInfo;
+    private string? _forgeRevInfo => DevicesLabSaid.Value.ForgeRevInfo;
+    private string? _reconInfo => DevicesLabSaid.Value.ReconInfo;
+    private IReadOnlyList<DevicesLabService.DeviceView> _devices => DevicesLabSaid.Value.Devices;
 
     protected override void OnInitialized()
     {

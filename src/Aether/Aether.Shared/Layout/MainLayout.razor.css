@@ -18,8 +18,8 @@
        phone here does that — the status bar sits above the WebView and env() correctly reports zero —
        so those 28 pixels were empty blue on every screen, on top of a 54px bar. 46 + 10 is 56, which
        is the standard bar height, and the inset still wins wherever it is real. */
-    height: calc(var(--bar-h) + max(env(safe-area-inset-top), 10px));
-    padding: max(env(safe-area-inset-top), 10px) 16px 0;
+    height: calc(var(--bar-h) + max(var(--inset-top, env(safe-area-inset-top, 0px)), 10px));
+    padding: max(var(--inset-top, env(safe-area-inset-top, 0px)), 10px) 16px 0;
     background: var(--bar); color: var(--on-bar); --ink: var(--on-bar); --ink-2: var(--on-bar); --ink-3: var(--on-bar);
     border-bottom: 1px solid var(--line);
 }
@@ -28,7 +28,7 @@
    modal: it must be impossible to miss, and equally impossible to be trapped behind. */
 .ringing {
     position: sticky;
-    top: calc(var(--bar-h) + max(env(safe-area-inset-top), 28px));
+    top: calc(var(--bar-h) + max(var(--inset-top, env(safe-area-inset-top, 0px)), 28px));
     z-index: 19;
     display: flex;
     align-items: center;
@@ -104,7 +104,7 @@
     overflow-x: hidden;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
-    padding: 16px 16px calc(var(--tab-h) + env(safe-area-inset-bottom) + 20px);
+    padding: 16px 16px calc(var(--tab-h) + var(--inset-bottom, env(safe-area-inset-bottom, 0px)) + 20px);
 }
 .viewport::-webkit-scrollbar { display: none; }
 
@@ -116,8 +116,8 @@
     bottom: 0;
     z-index: 20;
     display: flex;
-    height: calc(var(--tab-h) + env(safe-area-inset-bottom));
-    padding-bottom: env(safe-area-inset-bottom);
+    height: calc(var(--tab-h) + var(--inset-bottom, env(safe-area-inset-bottom, 0px)));
+    padding-bottom: var(--inset-bottom, env(safe-area-inset-bottom, 0px));
     background: var(--bg); color: var(--ink);
     border-top: 1px solid var(--line);
 }

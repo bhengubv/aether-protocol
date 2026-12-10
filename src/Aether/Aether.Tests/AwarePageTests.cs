@@ -68,6 +68,7 @@ public class AwarePageTests : IDisposable
             ],
         };
 
+        _ctx.StartStore();
         var page = _ctx.RenderComponent<Shared.Pages.Aware>();
 
         // The alarming one, said first and in the words of somebody holding the phone.
@@ -99,6 +100,7 @@ public class AwarePageTests : IDisposable
             Fixable = true,
         };
 
+        _ctx.StartStore();
         var page = _ctx.RenderComponent<Shared.Pages.Aware>();
 
         Assert.Contains("Not listening", page.Markup);
@@ -121,6 +123,7 @@ public class AwarePageTests : IDisposable
         _ctx.Services.AddSingleton<global::AetherNetNodeService.Client.IAetherNetServiceSettings>(settings);
         _node.Report = new AwareReport { On = false, Why = "needs permission to find devices nearby", Fixable = true };
 
+        _ctx.StartStore();
         var page = _ctx.RenderComponent<Shared.Pages.Aware>();
         Assert.Contains("The phone asks you, right here", page.Markup);
         page.FindAll("button.about").First(b => b.TextContent.Contains("Put it right")).Click();
@@ -136,6 +139,7 @@ public class AwarePageTests : IDisposable
         _ctx.Services.AddSingleton<global::AetherNetNodeService.Client.IAetherNetServiceSettings>(settings);
         _node.Report = new AwareReport { On = false, Why = "needs permission to find devices nearby", Fixable = true };
 
+        _ctx.StartStore();
         var page = _ctx.RenderComponent<Shared.Pages.Aware>();
         page.FindAll("button.about").First(b => b.TextContent.Contains("Put it right")).Click();
 
@@ -156,6 +160,7 @@ public class AwarePageTests : IDisposable
             ],
         };
 
+        _ctx.StartStore();
         var page = _ctx.RenderComponent<Shared.Pages.Aware>();
 
         Assert.DoesNotContain("Moving with you", page.Markup);
@@ -174,6 +179,7 @@ public class AwarePageTests : IDisposable
         service.AddSingleton(_ => new AwareService(null));
         ctx.Services.AddServiceInProcess(service);
 
+        ctx.StartStore();
         var page = ctx.RenderComponent<Shared.Pages.Aware>();
 
         Assert.Contains("needs AetherNetService", page.Markup);

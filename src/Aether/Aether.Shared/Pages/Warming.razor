@@ -1,6 +1,8 @@
 @using Aether.Shared.Services
 @implements IDisposable
 @inject WarmUpService Warm
+@inject Fluxor.IState<global::Aether.Shared.State.Said.WarmUpState> WarmUpSaid
+<Aether.Shared.State.Said.RedrawOn State="@WarmUpSaid" Redraw="@StateHasChanged" />
 
 @*
     The app getting ready, in front of you rather than behind your back.
@@ -55,7 +57,7 @@
             </g>
 
             <!-- You, at the centre. Ringed while there is still work to do. -->
-            <circle cx="130" cy="130" r="19" class="wme-ring @(Warm.IsWarm ? "done" : null)" />
+            <circle cx="130" cy="130" r="19" class="wme-ring @(WarmUpSaid.Value.IsWarm ? "done" : null)" />
             <circle cx="130" cy="130" r="10" class="wme @Lit("identity")" />
         </svg>
     </div>
@@ -69,11 +71,11 @@
     @* The radio survey, shown as a list rather than one line at a time: the working radios first,
        then the ones that are not working, each saying why. The tick and the count follow the same
        line, so nothing at the bottom carries a tick. *@
-    @if (Warm.Found.Count > 0)
+    @if (WarmUpSaid.Value.Found.Count > 0)
     {
         <div class="warm-radios">
-            <div class="warm-radios-head">@Warm.Found.Count(r => r.Carries) of @Warm.Found.Count radios working</div>
-            @foreach (var radio in Warm.Found)
+            <div class="warm-radios-head">@WarmUpSaid.Value.Found.Count(r => r.Carries) of @WarmUpSaid.Value.Found.Count radios working</div>
+            @foreach (var radio in WarmUpSaid.Value.Found)
             {
                 <div class="warm-radio @(radio.Carries ? "has" : "hasnt")">
                     <span class="wr-mark">@(radio.Carries ? "✓" : "—")</span>
@@ -126,7 +128,7 @@
     ];
 
     private WarmState State(string key) =>
-        Warm.Steps.FirstOrDefault(s => s.Key == key)?.State ?? WarmState.Waiting;
+        WarmUpSaid.Value.Steps.FirstOrDefault(s => s.Key == key)?.State ?? WarmState.Waiting;
 
     /// <summary>The class that decides how a node and its link are drawn.</summary>
     private string Lit(string key) => State(key) switch
@@ -145,13 +147,13 @@
     {
         get
         {
-            var busy = Warm.Steps.FirstOrDefault(s => s.State == WarmState.Working);
+            var busy = WarmUpSaid.Value.Steps.FirstOrDefault(s => s.State == WarmState.Working);
             if (busy is not null) return Line(busy);
 
-            if (Warm.IsWarm) return "Ready";
+            if (WarmUpSaid.Value.IsWarm) return "Ready";
 
             // Between steps, while the one that just finished is held on screen: say how it went.
-            var last = Warm.Steps.LastOrDefault(s => s.State != WarmState.Waiting);
+            var last = WarmUpSaid.Value.Steps.LastOrDefault(s => s.State != WarmState.Waiting);
             return last is null ? "Starting up" : Line(last);
         }
     }

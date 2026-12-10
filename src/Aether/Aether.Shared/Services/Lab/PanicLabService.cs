@@ -13,45 +13,31 @@ public sealed class PanicLabService : global::System.IDisposable
         _menu = global::Aether.Shared.Cache.ServiceMenu.Now;
         _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.NewPanicLab, null);
         _menu.Told += OnTold;
+        _menu.AskAfresh(global::AetherNetNodeService.Ipc.NodeOp.EventPanicLab);
     }
 
-    private Shown Now => _menu.Held<Shown>(global::AetherNetNodeService.Ipc.NodeOp.GetPanicLab, global::AetherNetNodeService.Ipc.NodeOp.EventPanicLab);
-    public bool Armed => Now.Armed;
     public string DuressPin
     {
-        get => Now.DuressPin;
-        set { _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.SetPanicLabDuressPin, new { value }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventPanicLab); }
+        set { _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.SetPanicLabDuressPin, new { value }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventPanicLab); }
     }
-    public string EraseAfter => Now.EraseAfter;
-    public string EraseBefore => Now.EraseBefore;
-    public string ErasedName => Now.ErasedName;
-    public string ExampleNames => Now.ExampleNames;
-    public string HashHex => Now.HashHex;
-    public int IdentityKeyCount => Now.IdentityKeyCount;
-    public int ManifestCount => Now.ManifestCount;
-    public int MaxPreKeys => Now.MaxPreKeys;
-    public string? Outcome => Now.Outcome;
-    public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.PanicLabService.EntryView> Store => Now.Store;
     public string UnlockPin
     {
-        get => Now.UnlockPin;
-        set { _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.SetPanicLabUnlockPin, new { value }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventPanicLab); }
+        set { _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.SetPanicLabUnlockPin, new { value }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventPanicLab); }
     }
-    public bool Wiped => Now.Wiped;
 
     public void Arm()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.PanicLabArm, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventPanicLab);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.PanicLabArm, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventPanicLab);
     }
 
     public void Reset()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.PanicLabReset, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventPanicLab);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.PanicLabReset, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventPanicLab);
     }
 
     public void Unlock()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.PanicLabUnlock, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventPanicLab);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.PanicLabUnlock, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventPanicLab);
     }
 
     /// <summary>Stop listening for what the lab says changed.</summary>
@@ -65,25 +51,6 @@ public sealed class PanicLabService : global::System.IDisposable
         {
             case global::AetherNetNodeService.Ipc.NodeOp.EventPanicLab: Changed?.Invoke(); break;
         }
-    }
-
-    // What the service last said this holds.
-    private sealed class Shown
-    {
-        public bool Armed { get; init; }
-        public string DuressPin { get; init; } = default!;
-        public string EraseAfter { get; init; } = default!;
-        public string EraseBefore { get; init; } = default!;
-        public string ErasedName { get; init; } = default!;
-        public string ExampleNames { get; init; } = default!;
-        public string HashHex { get; init; } = default!;
-        public int IdentityKeyCount { get; init; }
-        public int ManifestCount { get; init; }
-        public int MaxPreKeys { get; init; }
-        public string? Outcome { get; init; }
-        public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.PanicLabService.EntryView> Store { get; init; } = default!;
-        public string UnlockPin { get; init; } = default!;
-        public bool Wiped { get; init; }
     }
 
     public record EntryView(string Name, bool Alive, string Preview);

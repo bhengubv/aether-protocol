@@ -13,44 +13,40 @@ public sealed class WatchService
         _menu.Told += OnTold;
     }
 
-    private Shown Now => _menu.Held<Shown>(global::AetherNetNodeService.Ipc.NodeOp.GetWatch, global::AetherNetNodeService.Ipc.NodeOp.EventWatch);
-    public global::AetherNet.Streaming.Models.WatchSession? Current => Now.Current;
-    public bool IsHost => Now.IsHost;
-
     public async global::System.Threading.Tasks.Task FollowAsync(global::System.Guid sessionId, global::System.Threading.CancellationToken cancellationToken = default)
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.WatchFollow, new { sessionId }, cancellationToken: cancellationToken); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventWatch);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.WatchFollow, new { sessionId }, cancellationToken: cancellationToken); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventWatch);
     }
 
     public async global::System.Threading.Tasks.Task<global::AetherNet.Streaming.Models.WatchSession?> HostAsync(string contentRootHash, string title, global::System.Threading.CancellationToken cancellationToken = default)
     {
-        var answer = await _menu.CallAsync<global::AetherNet.Streaming.Models.WatchSession?>(global::AetherNetNodeService.Ipc.NodeOp.WatchHost, new { contentRootHash, title }, cancellationToken: cancellationToken); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventWatch);
+        var answer = await _menu.CallAsync<global::AetherNet.Streaming.Models.WatchSession?>(global::AetherNetNodeService.Ipc.NodeOp.WatchHost, new { contentRootHash, title }, cancellationToken: cancellationToken); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventWatch);
         return answer;
     }
 
     public async global::System.Threading.Tasks.Task LeaveAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.WatchLeave, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventWatch);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.WatchLeave, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventWatch);
     }
 
     public async global::System.Threading.Tasks.Task PauseAsync(long positionMs)
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.WatchPause, new { positionMs }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventWatch);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.WatchPause, new { positionMs }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventWatch);
     }
 
     public async global::System.Threading.Tasks.Task PlayAsync(long positionMs)
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.WatchPlay, new { positionMs }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventWatch);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.WatchPlay, new { positionMs }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventWatch);
     }
 
     public async global::System.Threading.Tasks.Task ReactAsync(string reaction, long positionMs)
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.WatchReact, new { reaction, positionMs }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventWatch);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.WatchReact, new { reaction, positionMs }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventWatch);
     }
 
     public async global::System.Threading.Tasks.Task SeekAsync(long positionMs)
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.WatchSeek, new { positionMs }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventWatch);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.WatchSeek, new { positionMs }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventWatch);
     }
 
     public event global::System.Action? Changed;
@@ -67,12 +63,5 @@ public sealed class WatchService
             case global::AetherNetNodeService.Ipc.NodeOp.EventWatchReacted: Reacted?.Invoke(global::Aether.Shared.Cache.ServiceMenu.Read<global::AetherNet.Streaming.Models.WatchReactionPayload>(body)); break;
             case global::AetherNetNodeService.Ipc.NodeOp.EventWatchSynced: Synced?.Invoke(global::Aether.Shared.Cache.ServiceMenu.Read<global::AetherNet.Streaming.Models.WatchSession>(body)); break;
         }
-    }
-
-    // What the service last said this holds.
-    private sealed class Shown
-    {
-        public global::AetherNet.Streaming.Models.WatchSession? Current { get; init; }
-        public bool IsHost { get; init; }
     }
 }

@@ -78,6 +78,7 @@ public sealed class ChatComponentTests : IDisposable
         Seed("was yesterday", mine: true, yesterday.ToUnixTimeMilliseconds(), ChatMessage.Sent);
         Seed("is today", mine: true, today.ToUnixTimeMilliseconds(), ChatMessage.Sent);
 
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Chat>(p => p.Add(c => c.Peer, Peer));
 
         // A divider heads each day, read from this phone's own clock — "Today" and "Yesterday" relative
@@ -97,6 +98,7 @@ public sealed class ChatComponentTests : IDisposable
     [Fact]
     public void Typing_a_message_and_pressing_send_puts_it_in_the_thread()
     {
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Chat>(p => p.Add(c => c.Peer, Peer));
 
         // The send button only appears once something is typed (the composer swaps mic → send). The

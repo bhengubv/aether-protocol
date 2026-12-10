@@ -1,6 +1,16 @@
 @implements IDisposable
 @inject MeshWebService Mesh
 @inject IJSRuntime JS
+@inject Fluxor.IState<global::Aether.Shared.State.Said.MeshWebState> MeshWebSaid
+@inject Fluxor.IState<global::Aether.Shared.State.Said.DeckState> DeckSaid
+@inject Fluxor.IState<global::Aether.Shared.State.Said.DecksState> DecksSaid
+@inject Fluxor.IState<global::Aether.Shared.State.Said.MyPagesState> MyPagesSaid
+@inject Fluxor.IState<global::Aether.Shared.State.Said.WantedState> WantedSaid
+<Aether.Shared.State.Said.RedrawOn State="@MeshWebSaid" Redraw="@StateHasChanged" />
+<Aether.Shared.State.Said.RedrawOn State="@DeckSaid" Redraw="@StateHasChanged" />
+<Aether.Shared.State.Said.RedrawOn State="@DecksSaid" Redraw="@StateHasChanged" />
+<Aether.Shared.State.Said.RedrawOn State="@MyPagesSaid" Redraw="@StateHasChanged" />
+<Aether.Shared.State.Said.RedrawOn State="@WantedSaid" Redraw="@StateHasChanged" />
 
 <PageTitle>Aether — AetherNet</PageTitle>
 
@@ -25,11 +35,11 @@
         <div class="shelf">
             <button class="tab @(_shelf == Shelf.Cards ? "on" : null)"
                     @onclick="() => _shelf = Shelf.Cards">
-                My cards@(Mesh.Mine.All.Count > 0 ? $" · {Mesh.Mine.All.Count}" : "")
+                My cards@(MyPagesSaid.Value.All.Count > 0 ? $" · {MyPagesSaid.Value.All.Count}" : "")
             </button>
             <button class="tab @(_shelf == Shelf.Decks ? "on" : null)"
                     @onclick="() => _shelf = Shelf.Decks">
-                Decks@(Mesh.Deck.Count > 0 ? $" · {Mesh.Deck.Count}" : "")
+                Decks@(DeckSaid.Value.Count > 0 ? $" · {DeckSaid.Value.Count}" : "")
             </button>
         </div>
     }
@@ -53,7 +63,7 @@ else if (_view == View.Library && _shelf == Shelf.Decks)
        call it something, and hand the whole lot over. Without it a card can only be given one at a
        time, and "the plumber, the tiler and the sparks" is three conversations. *@
     <div class="mine">
-        @foreach (var deck in Mesh.Decks.All)
+        @foreach (var deck in DecksSaid.Value.All)
         {
             <div class="row">
                 <button class="rmain" @onclick="@(() => _opened = _opened == deck.Name ? null : deck.Name)">
@@ -61,7 +71,7 @@ else if (_view == View.Library && _shelf == Shelf.Decks)
                     <span class="raddr">@deck.Cards.Count @(deck.Cards.Count == 1 ? "card" : "cards")</span>
                 </button>
                 <div class="hacts">
-                    <button class="hact" disabled="@(!Mesh.RadioLinked || _busy || deck.Cards.Count == 0)"
+                    <button class="hact" disabled="@(!MeshWebSaid.Value.RadioLinked || _busy || deck.Cards.Count == 0)"
                             @onclick="@(() => GiveDeck(deck.Name))">Give all</button>
                 </div>
             </div>
@@ -109,7 +119,7 @@ else if (_view == View.Library && _shelf == Shelf.Decks)
             }
         }
 
-        @if (!Mesh.Decks.Full)
+        @if (!DecksSaid.Value.Full)
         {
             <div class="newdeck">
                 <input class="in" maxlength="@Decks.LongestName" placeholder="Name a deck — Trades, My street, The shop"
@@ -121,7 +131,7 @@ else if (_view == View.Library && _shelf == Shelf.Decks)
 
         <p class="lede">Cards people gave you. They open with no signal and no author — and you can hand any of them on.</p>
 
-        @if (Mesh.Deck.Count == 0)
+        @if (DeckSaid.Value.Count == 0)
         {
             <div class="empty">
                 <span class="empty-t">Nothing yet</span>
@@ -129,7 +139,7 @@ else if (_view == View.Library && _shelf == Shelf.Decks)
             </div>
         }
 
-        @foreach (var held in Mesh.Deck.All)
+        @foreach (var held in DeckSaid.Value.All)
         {
             <div class="held">
                 <button class="rmain" @onclick="@(() => Go(held.Address))">
@@ -138,17 +148,17 @@ else if (_view == View.Library && _shelf == Shelf.Decks)
                     <span class="by">by @held.AuthorTag@(held.GotFrom is { Length: > 0 } f && f != held.AuthorTag ? $" · from {f}" : "")</span>
                 </button>
                 <div class="hacts">
-                    @if (Mesh.Decks.All.Count > 0)
+                    @if (DecksSaid.Value.All.Count > 0)
                     {
                         <select class="in slim" value="" @onchange="@(e => Into(held.Address, e))">
                             <option value="">Add to…</option>
-                            @foreach (var deck in Mesh.Decks.All)
+                            @foreach (var deck in DecksSaid.Value.All)
                             {
                                 <option value="@deck.Name">@deck.Name</option>
                             }
                         </select>
                     }
-                    <button class="hact" disabled="@(!Mesh.RadioLinked || _busy)" @onclick="@(() => Give(held.Address))">Give</button>
+                    <button class="hact" disabled="@(!MeshWebSaid.Value.RadioLinked || _busy)" @onclick="@(() => Give(held.Address))">Give</button>
                     <button class="hact drop" @onclick="@(() => Drop(held.Address))">Let go</button>
                 </div>
             </div>
@@ -160,12 +170,12 @@ else if (_view == View.Library)
     <div class="mine">
         <p class="lede">Your AetherTag is your domain. Every page below is a path under it, served off this phone — nobody issued it, so nobody can take it back.</p>
 
-        @foreach (var card in Mesh.Mine.All)
+        @foreach (var card in MyPagesSaid.Value.All)
         {
             <div class="row">
                 <button class="rmain" @onclick="@(() => Go(Mesh.Address(card.Name)))">
                     <span class="rtitle">@(string.IsNullOrWhiteSpace(card.Doc.Title) ? card.Name : card.Doc.Title)</span>
-                    <span class="raddr">@(Mesh.LocalTag + "/" + card.Name)</span>
+                    <span class="raddr">@(MeshWebSaid.Value.LocalTag + "/" + card.Name)</span>
                     <span class="rstate @(card.Live ? "live" : "draft")">@(card.Live ? "published" : "draft")</span>
                 </button>
                 <div class="hacts">
@@ -178,19 +188,19 @@ else if (_view == View.Library)
                             anyone you can send text to — no server, no radio, no room in common. They
                             paste it here and open it. "Give" is still the in-the-room way. *@
                         <button class="hact" @onclick="@(() => Share(Mesh.Address(card.Name)))">Copy link</button>
-                        <button class="hact" disabled="@(!Mesh.RadioLinked || _busy)" @onclick="@(() => Give(Mesh.Address(card.Name)))">Give</button>
+                        <button class="hact" disabled="@(!MeshWebSaid.Value.RadioLinked || _busy)" @onclick="@(() => Give(Mesh.Address(card.Name)))">Give</button>
                     }
                 </div>
             </div>
         }
 
-        @if (Mesh.Wanted.All.Count > 0)
+        @if (WantedSaid.Value.All.Count > 0)
         {
             @*  The cards you were promised and do not have yet. Each is an address somebody handed you
                 that could not be reached at the time; opening one tries again. When it comes, it moves
                 to your held cards on its own. *@
             <p class="lede waiting-h">Waiting for</p>
-            @foreach (var address in Mesh.Wanted.All)
+            @foreach (var address in WantedSaid.Value.All)
             {
                 <div class="row waiting">
                     <button class="rmain" @onclick="@(() => Go(address))">
@@ -204,7 +214,7 @@ else if (_view == View.Library)
             }
         }
 
-        <button class="new" disabled="@Mesh.Mine.Full" @onclick="@(() => Edit(null))">
+        <button class="new" disabled="@MyPagesSaid.Value.Full" @onclick="@(() => Edit(null))">
             <span class="plus">+</span>
             <span class="ntext">
                 <span class="nt">Create a web card</span>
@@ -212,7 +222,7 @@ else if (_view == View.Library)
             </span>
         </button>
 
-        @if (Mesh.Mine.Full)
+        @if (MyPagesSaid.Value.Full)
         {
             <p class="lede">That is as many pages as one device offers.</p>
         }
@@ -233,19 +243,19 @@ else
     </div>
 
     <div class="tabs">
-        @foreach (var name in Mesh.Pages)
+        @foreach (var name in MeshWebSaid.Value.Pages)
         {
-            <button class="bm @(_address == $"{Mesh.LocalTag}/{name}" ? "on" : null)" @onclick="@(() => Go(Mesh.Address(name)))">@name</button>
+            <button class="bm @(_address == $"{MeshWebSaid.Value.LocalTag}/{name}" ? "on" : null)" @onclick="@(() => Go(Mesh.Address(name)))">@name</button>
         }
         @*  A held card carries whose it is. Its title is the author's to choose, so it can be anything
             — including "me", which is every device's own front page. Without the author's tag beside
             it, somebody else's "me" sits in the row looking exactly like your own. A card is
             author-tag-then-name; showing the tag is what makes the two never the same thing. *@
-        @foreach (var card in Mesh.Deck.All)
+        @foreach (var card in DeckSaid.Value.All)
         {
             <button class="bm saved @(_address == TrimScheme(card.Address) ? "on" : null)" @onclick="@(() => Go(card.Address))">🔖 @(card.Title is { Length: > 0 } t ? t : card.Name) <span class="bm-by">@card.AuthorTag</span></button>
         }
-        @if (Mesh.PeerSiteAddress is { } peer && !Mesh.Deck.Holds(peer))
+        @if (MeshWebSaid.Value.PeerSiteAddress is { } peer && !Mesh.Deck.Holds(peer))
         {
             <button class="bm peer" @onclick="@(() => Go(peer))">★ nearby phone</button>
         }
@@ -294,7 +304,7 @@ else
                     <span>signed by <span class="mono">@p.AuthorTag</span></span>
                     @if (p.Remote)
                     {
-                        <span class="air">· fetched over @Mesh.RadioName</span>
+                        <span class="air">· fetched over @MeshWebSaid.Value.RadioName</span>
                     }
                     else
                     {
@@ -356,7 +366,7 @@ else
     private Shelf _shelf = Shelf.Cards;
 
     /// <summary>How much is on the shelf altogether, for the tab.</summary>
-    private int Shelved => Mesh.Mine.All.Count + Mesh.Deck.Count;
+    private int Shelved => MyPagesSaid.Value.All.Count + DeckSaid.Value.Count;
 
     private View _view;
     private string _took = "";
@@ -843,14 +853,14 @@ else
 
         // A host may have opened the browser pointed at something — a card somebody just handed over,
         // an address off a tap. Told, not fetched: the browser has no idea what the host is doing.
-        await Go(Open is { Length: > 0 } wanted ? wanted : Mesh.HomeAddress);
-        if (Mesh.RadioAvailable && !Mesh.RadioLinked)
+        await Go(Open is { Length: > 0 } wanted ? wanted : MeshWebSaid.Value.HomeAddress);
+        if (MeshWebSaid.Value.RadioAvailable && !MeshWebSaid.Value.RadioLinked)
             Mesh.LinkRadio();
     }
 
     private void OnChanged() => _ = InvokeAsync(async () =>
     {
-        if (!_autoOpened && !_busy && Mesh.PeerSiteAddress is { } peer)
+        if (!_autoOpened && !_busy && MeshWebSaid.Value.PeerSiteAddress is { } peer)
         {
             _autoOpened = true;
             await Go(peer);

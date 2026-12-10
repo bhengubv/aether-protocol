@@ -14,6 +14,10 @@
 @inject GroupCallService GroupCalls
 @inject NavigationManager Nav
 @inject IJSRuntime JS
+@inject Fluxor.IState<global::Aether.Shared.State.Said.ContactState> ContactSaid
+@inject Fluxor.IState<global::Aether.Shared.State.Said.RadioMeshState> RadioMeshSaid
+<Aether.Shared.State.Said.RedrawOn State="@ContactSaid" Redraw="@StateHasChanged" />
+<Aether.Shared.State.Said.RedrawOn State="@RadioMeshSaid" Redraw="@StateHasChanged" />
 
 <PageTitle>Aether</PageTitle>
 
@@ -293,7 +297,7 @@
     /// radio rather than inferring a connection from the fact that a session key exists.
     /// </summary>
     private bool Connected => _group is not null
-        ? Radio.IsLinked                                   // a group only needs the mesh, not one peer
+        ? RadioMeshSaid.Value.IsLinked                                   // a group only needs the mesh, not one peer
         : Radio.IsReachable(Peer);                         // a phone can hold several links — ask per peer
 
     /// <summary>How long we say "trying" before we say plainly that it is not getting through.</summary>
@@ -315,7 +319,7 @@
     /// <summary>Ticks once a second while a timeout is counting down, to update the countdown and burn it when the window closes.</summary>
     private System.Threading.Timer? _ephTick;
 
-    private ContactRecord? Contact => Contacts.Contacts.FirstOrDefault(c => c.Tag == Peer);
+    private ContactRecord? Contact => ContactSaid.Value.Contacts.FirstOrDefault(c => c.Tag == Peer);
 
     /// <summary>Still worth calling it "trying" rather than "not getting through".</summary>
     private bool Reaching => _reachingSince is not { } since || DateTimeOffset.UtcNow - since <= ReachGrace;
@@ -328,10 +332,10 @@
     /// </summary>
     private string Status =>
         _group is not null
-            ? (Radio.IsLinked
+            ? (RadioMeshSaid.Value.IsLinked
                 ? $"{Messages.GroupMembers(Peer).Count} people · end-to-end encrypted"
                 : $"{Messages.GroupMembers(Peer).Count} people · waiting to connect")
-        : _secure && Connected ? $"end-to-end encrypted over {Radio.LinkRadio}"
+        : _secure && Connected ? $"end-to-end encrypted over {RadioMeshSaid.Value.LinkRadio}"
         : Connected ? "setting up encryption…"
         // Not reached — and the honest reason comes first. If they have not added you back, THAT is the
         // block, not the radio; say the thing a person can actually act on.
@@ -411,7 +415,7 @@
     /// <summary>The call as AetherNetService last said it.</summary>
     private CallsState Calls => CallsStore.Value;
 
-    private bool CanCall => Calls.Current is null && Radio.IsLinked && _secure && Calls.CanCall;
+    private bool CanCall => Calls.Current is null && RadioMeshSaid.Value.IsLinked && _secure && Calls.CanCall;
 
     private void Call() => Dispatcher.Dispatch(new PlaceCallAction(Peer));
 
@@ -840,7 +844,7 @@
     .cv-head {
         flex: 0 0 auto; position: sticky; top: 0; z-index: 3;
         display: flex; align-items: center; gap: 11px;
-        padding: max(env(safe-area-inset-top), 28px) 14px 10px;
+        padding: max(var(--inset-top, env(safe-area-inset-top, 0px)), 28px) 14px 10px;
         background: var(--surface); color: var(--on-surface); --ink: var(--on-surface); --ink-2: var(--on-surface); --ink-3: var(--on-surface); --brand: var(--on-surface); --line: rgba(255,255,255,.35); border-bottom: 1px solid var(--line);
     }
     .back { appearance: none; border: none; background: transparent; color: var(--ink); cursor: pointer; padding: 4px; margin: -4px; display: flex; }
@@ -969,7 +973,7 @@
 
     .cv-composer {
         flex: 0 0 auto; display: flex; align-items: center; gap: 9px;
-        padding: 10px 12px calc(env(safe-area-inset-bottom) + 12px);
+        padding: 10px 12px calc(var(--inset-bottom, env(safe-area-inset-bottom, 0px)) + 12px);
         background: var(--surface); color: var(--on-surface); --ink: var(--on-surface); --ink-2: var(--on-surface); --ink-3: var(--on-surface); --brand: var(--on-surface); --line: rgba(255,255,255,.35); border-top: 1px solid var(--line);
     }
     /* The field is a button-coloured pill inside the bar, so it takes the button pair (--surface-2 on

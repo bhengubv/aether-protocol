@@ -115,6 +115,9 @@ public partial class MainPage : ContentPage
         {
             Platforms.Android.WebViewMediaPermissions.Attach(native);
 
+            // What the phone's bars cover of this WebView, for the page to keep clear of (see ISystemBars).
+            Platforms.Android.AndroidSystemBars.Instance.Watch(native);
+
             // Before the page paints, this is what is on screen. Same colour as index.html's boot
             // screen, so the app appears rather than replacing a grey rectangle.
             PaintTheGround();

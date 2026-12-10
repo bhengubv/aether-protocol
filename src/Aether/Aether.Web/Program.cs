@@ -145,7 +145,7 @@ builder.Services.AddSingleton<IAppShareService, NoAppShare>();
 builder.Services.AddSingleton<ITapShare, NoTapShare>();
 builder.Services.AddSingleton<AppHandout>();
 builder.Services.AddSingleton<IVideoBridge, NoVideoBridge>();
-builder.Services.AddSingleton<IVideoIo>(sp => new WebVideoIo(sp.GetService<IVideoBridge>()));
+builder.Services.AddSingleton<IVideoIo>(sp => new WebVideoIo(sp.GetService<IVideoBridge>(), sp.GetService<Microsoft.Extensions.Logging.ILogger<WebVideoIo>>()));
 
 // And no microphone means no notes to record either. Playing one back works everywhere, though —
 // that is the browser's own media element, not a radio.

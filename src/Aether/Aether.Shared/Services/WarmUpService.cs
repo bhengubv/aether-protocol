@@ -13,14 +13,9 @@ public sealed class WarmUpService
         _menu.Told += OnTold;
     }
 
-    private Shown Now => _menu.Held<Shown>(global::AetherNetNodeService.Ipc.NodeOp.GetWarmUp, global::AetherNetNodeService.Ipc.NodeOp.EventWarmUp);
-    public global::System.Collections.Generic.List<global::AetherNet.Mesh.RadioCapability> Found => Now.Found;
-    public bool IsWarm => Now.IsWarm;
-    public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.WarmStep> Steps => Now.Steps;
-
     public async global::System.Threading.Tasks.Task WarmAsync(global::System.Threading.CancellationToken cancellationToken = default)
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.WarmUpWarm, null, cancellationToken: cancellationToken); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventWarmUp);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.WarmUpWarm, null, cancellationToken: cancellationToken); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventWarmUp);
     }
 
     public event global::System.Action? Changed;
@@ -31,14 +26,6 @@ public sealed class WarmUpService
         {
             case global::AetherNetNodeService.Ipc.NodeOp.EventWarmUp: Changed?.Invoke(); break;
         }
-    }
-
-    // What the service last said this holds.
-    private sealed class Shown
-    {
-        public global::System.Collections.Generic.List<global::AetherNet.Mesh.RadioCapability> Found { get; init; } = default!;
-        public bool IsWarm { get; init; }
-        public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.WarmStep> Steps { get; init; } = default!;
     }
 }
 

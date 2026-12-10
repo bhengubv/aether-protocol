@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using AetherNetNodeService.Ipc;
@@ -7,17 +6,18 @@ namespace Aether.Shared.Cache;
 
 /// <summary>
 /// The menu, as the app's pages use it: a request by its line on <see cref="NodeOp"/>, its arguments as JSON named as
-/// the method's parameters, and its answer read back; and what each class in the service holds, kept from the
-/// service's last push so that a page can read it while it draws.
+/// the method's parameters, and its answer read back.
 /// </summary>
 /// <remarks>
 /// <para>
-/// This is the app's cache layer. The classes the pages call (<c>ChatService</c>, <c>CallService</c> and the rest) keep
-/// their names and members here, but each member is one line on the menu: the work is done in AetherNetService.
+/// The classes the pages call (<c>ChatService</c> and the rest) keep their names and their requests here, each one
+/// line on the menu: the work is done in AetherNetService.
 /// </para>
 /// <para>
-/// A page that reads while it draws gets its answer on the same thread, which is only possible once the app is
-/// connected: until then a read says so rather than waiting on the thread that connecting needs.
+/// What each class holds is not kept here. It is the app's state (<c>Aether.Shared.State.Said</c>), taken from the
+/// service's pushes and answers into the store its screens read and redraw from. A class only says, after a request,
+/// that what it holds may have changed (<see cref="AskAgain"/>), and the state asks the service again. A copy kept here
+/// was a second truth that a screen could read without ever hearing it change.
 /// </para>
 /// </remarks>
 public sealed class ServiceMenu
@@ -26,13 +26,11 @@ public sealed class ServiceMenu
     public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private readonly IServiceCall _service;
-    private readonly ConcurrentDictionary<NodeOp, Kept> _held = new();
 
     public ServiceMenu(IServiceCall service)
     {
         _service = service;
         _service.Told += OnTold;
-        _service.Connected += ForgetAll;
         Current = this;
     }
 
@@ -66,54 +64,21 @@ public sealed class ServiceMenu
         => await _service.CallAsync((int)op, Bytes(args), cancellationToken).ConfigureAwait(false);
 
     /// <summary>
-    /// What a class holds that a screen shows: from the service's last <paramref name="changed"/> push, or asked for
-    /// with <paramref name="get"/> the first time.
+    /// What the class whose pushes are <paramref name="changed"/> holds may have changed, because a page just asked it to
+    /// do something: its state asks the service again. Its push may follow, and may not.
     /// </summary>
-    public T Held<T>(NodeOp get, NodeOp changed) where T : class
-    {
-        var held = _held.GetOrAdd(changed, _ => new Kept());
-        lock (held)
-        {
-            if (held.Value is T value)
-            {
-                return value;
-            }
-
-            held.Bytes ??= _service.Call((int)get);
-            var read = Read<T>(held.Bytes);
-            held.Value = read;
-            return read;
-        }
-    }
+    public void AskAgain(NodeOp changed) => Stale?.Invoke(changed, false);
 
     /// <summary>
-    /// Forget what was kept for a class, so the next read asks the service again: after the page asked it to do
-    /// something, its last push may no longer be true.
+    /// The class whose pushes are <paramref name="changed"/> was just made afresh in the service (a Lab its page opened):
+    /// what its state said belongs to the one before, so it is forgotten, then asked for.
     /// </summary>
-    public void Forget(NodeOp changed)
-    {
-        if (_held.TryGetValue(changed, out var held))
-        {
-            lock (held)
-            {
-                held.Bytes = null;
-                held.Value = null;
-            }
-        }
-    }
+    public void AskAfresh(NodeOp changed) => Stale?.Invoke(changed, true);
 
-    // Reached the service again: what it said before it went away is no longer known to be true.
-    private void ForgetAll()
-    {
-        foreach (var held in _held.Values)
-        {
-            lock (held)
-            {
-                held.Bytes = null;
-                held.Value = null;
-            }
-        }
-    }
+    /// <summary>
+    /// A class's state is to be asked for again, and whether forgotten first: heard by the app's state, which asks.
+    /// </summary>
+    public event Action<NodeOp, bool>? Stale;
 
     /// <summary>A push's bytes, read as what it carries.</summary>
     public static T Read<T>(byte[] body)
@@ -233,21 +198,21 @@ public sealed class ServiceMenu
     private void OnTold(int code, byte[] body)
     {
         var op = (NodeOp)code;
-        if (_held.TryGetValue(op, out var held))
-        {
-            lock (held)
-            {
-                held.Bytes = body;
-                held.Value = null;
-            }
-        }
 
+        // A class's push goes to its state first, and is told here once the state has it (Forward): a page that reads
+        // the state when it hears the push then reads the new word, not the one before it.
+        if (StateTakesPushes && global::Aether.Shared.State.Said.SaidRegistry.ByChanged.ContainsKey(op)) return;
         Told?.Invoke(op, body);
     }
 
-    private sealed class Kept
-    {
-        public byte[]? Bytes;
-        public object? Value;
-    }
+    /// <summary>
+    /// Whether the app's state takes the classes' pushes first (its listener is drawn): they are then told here by it,
+    /// through <see cref="Forward"/>, after the state has them. Without it every push is told here as it comes.
+    /// </summary>
+    public bool StateTakesPushes { get; set; }
+
+    /// <summary>
+    /// What a class holds changed, now that its state has it: from a push, or from asking again after a request.
+    /// </summary>
+    public void Forward(NodeOp op, byte[] body) => Told?.Invoke(op, body);
 }

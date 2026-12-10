@@ -1,6 +1,10 @@
 @page "/lab/group-video"
 @using Aether.Shared.Services.Lab
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.GroupVideoLabState> GroupVideoLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@GroupVideoLabSaid" Redraw="@StateHasChanged" />
+@if (GroupVideoLabSaid.Value.Known)
+{
 
 @* A host running a group call and admitting people to it. Alice opens the call and invites Bob, Charlie
    and Dara; each is let in over the real GroupVideoService signaling wire. Watch the roster fill, and the
@@ -19,7 +23,7 @@
     <section class="gv-call">
         <div class="gv-call-top">
             <span class="gv-topo @(_group.IsSfu ? "sfu" : null)">@(_group.IsSfu ? "SFU" : "Full mesh")</span>
-            <span class="gv-count">@_group.ActiveCount / @Lab.SfuThreshold on the call</span>
+            <span class="gv-count">@_group.ActiveCount / @GroupVideoLabSaid.Value.SfuThreshold on the call</span>
             @if (_group.IsSfu && _group.RelayName is not null)
             {
                 <span class="gv-relay">@_group.RelayName relays</span>
@@ -48,8 +52,8 @@
     </section>
 
     <section class="gv-controls">
-        <button class="btn ink" disabled="@Lab.CallOpen" @onclick="() => RunAsync(Lab.OpenCallAsync)">Open call</button>
-        <button class="btn ink" disabled="@(!Lab.CallOpen || !Lab.HasPending)" @onclick="() => RunAsync(Lab.AdmitNextAsync)">
+        <button class="btn ink" disabled="@GroupVideoLabSaid.Value.CallOpen" @onclick="() => RunAsync(Lab.OpenCallAsync)">Open call</button>
+        <button class="btn ink" disabled="@(!GroupVideoLabSaid.Value.CallOpen || !GroupVideoLabSaid.Value.HasPending)" @onclick="() => RunAsync(Lab.AdmitNextAsync)">
             @AdmitLabel
         </button>
         <button class="btn" @onclick="() => Run(Lab.ClearLog)">Clear</button>
@@ -84,6 +88,8 @@
     </section>
 </div>
 
+}
+
 @code {
     private readonly GroupVideoLabService Lab = new();
     private GroupVideoLabService.GroupView _group = new(false, "FullMesh", null, 0, Array.Empty<GroupVideoLabService.ParticipantView>());
@@ -108,7 +114,7 @@
 
     private bool CallConnected => _call is not null && _call.State == "Connected";
     private bool CallEndedOrNull => _call is null || _call.State == "Ended";
-    private string AdmitLabel => Lab.NextInvitee is null ? "All admitted" : $"Admit {Lab.NextInvitee}";
+    private string AdmitLabel => GroupVideoLabSaid.Value.NextInvitee is null ? "All admitted" : $"Admit {GroupVideoLabSaid.Value.NextInvitee}";
 
     private void Run(Action act) => act();
     private async Task RunAsync(Func<Task> act) => await act();

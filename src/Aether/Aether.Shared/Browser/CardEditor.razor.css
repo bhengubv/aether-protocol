@@ -251,7 +251,7 @@
         position: fixed;
         left: 0;
         right: 0;
-        bottom: calc(var(--tab-h, 62px) + env(safe-area-inset-bottom));
+        bottom: calc(var(--tab-h, 62px) + var(--inset-bottom, env(safe-area-inset-bottom, 0px)));
         z-index: 12;
         display: flex;
         gap: 8px;
@@ -413,7 +413,7 @@
 .sheet { position: fixed; inset: 0; z-index: 30; display: flex; align-items: flex-end;
          background: rgba(0,0,0,.32); }
 .sheet-in { width: 100%; background: var(--bg, #fff); border-radius: 22px 22px 0 0;
-            padding: 10px 16px calc(20px + env(safe-area-inset-bottom)); animation: sheet-up 240ms cubic-bezier(0.32,0.72,0,1); }
+            padding: 10px 16px calc(20px + var(--inset-bottom, env(safe-area-inset-bottom, 0px))); animation: sheet-up 240ms cubic-bezier(0.32,0.72,0,1); }
 .sheet-grip { width: 38px; height: 4px; border-radius: 2px; background: var(--line, rgba(127,140,158,.4));
               margin: 4px auto 14px; }
 @keyframes sheet-up { from { transform: translateY(100%); } to { transform: none; } }
@@ -478,7 +478,7 @@
 .whole-page { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column;
               background: var(--bg); }
 .whole-bar { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between;
-             gap: 12px; padding: max(env(safe-area-inset-top), 10px) 14px 10px;
+             gap: 12px; padding: max(var(--inset-top, env(safe-area-inset-top, 0px)), 10px) 14px 10px;
              background: var(--bar); color: var(--on-bar); }
 .whole-t { font-weight: 750; font-size: 0.95rem; overflow: hidden; text-overflow: ellipsis;
            white-space: nowrap; }

@@ -42,8 +42,14 @@ public sealed record CallRecord(
     /// <summary>Nobody did: it rang out.</summary>
     public const string ByNobody = "nobody";
 
-    /// <summary>They rang, and nobody picked up.</summary>
-    public bool Missed => !Outgoing && ConnectedMs == 0;
+    /// <summary>
+    /// They rang, and nobody picked up. A call this phone declined is not missed: it was seen and turned down, and
+    /// counting it beside the ones nobody saw put "Missed · you declined" in the list (2026-12-10).
+    /// </summary>
+    public bool Missed => !Outgoing && ConnectedMs == 0 && !Declined;
+
+    /// <summary>Turned down before it connected, on either phone: the one that declined, and the one that was.</summary>
+    public bool Declined => ConnectedMs == 0 && Reason == "Declined";
 
     /// <summary>It was answered, so there is a duration worth showing.</summary>
     public bool Connected => ConnectedMs > 0;
@@ -682,7 +688,7 @@ public sealed class AetherStore : IDisposable, IPeerRoutingKeyStore, IProxyDirec
         lock (_gate)
         {
             using var cmd = _conn.CreateCommand();
-            cmd.CommandText = "SELECT COUNT(*) FROM calls WHERE outgoing = 0 AND connected_ms = 0;";
+            cmd.CommandText = "SELECT COUNT(*) FROM calls WHERE outgoing = 0 AND connected_ms = 0 AND reason <> 'Declined';";
             return Convert.ToInt32(cmd.ExecuteScalar());
         }
     }

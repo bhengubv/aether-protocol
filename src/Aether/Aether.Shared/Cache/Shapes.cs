@@ -1,7 +1,6 @@
 // The app's side of AetherNetService's menu (NodeOp), the shapes of the package's data the pages read. Every member is one
 // line on the menu: the work is done in the service, and what a page reads is what the service last said.
 
-
 namespace AetherNet.Browser
 {
     public class CardBlock

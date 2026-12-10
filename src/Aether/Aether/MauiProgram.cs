@@ -141,6 +141,12 @@ public static class MauiProgram
         builder.Services.AddSingleton<IPhoneSettings, Aether.Platforms.Android.AndroidPhoneSettings>();
 #endif
 
+        // How much of the page the phone's bars cover, measured from the window: a WebView that does not report it
+        // left the page under Android 16's status bar.
+#if ANDROID
+        builder.Services.AddSingleton<ISystemBars>(Aether.Platforms.Android.AndroidSystemBars.Instance);
+#endif
+
         // Recording a note. The microphone and camera are physical, so this is real only on the phone; elsewhere it
         // says no rather than recording nothing. A call holds the microphone, so the recorder asks the call screen.
 #if ANDROID
@@ -169,7 +175,7 @@ public static class MauiProgram
         // bridge saturates at about four frames a second each way on a Redmi Note 9 and then stops answering at all.
         // The call screen above carries them to and from AetherNetService.
         builder.Services.AddSingleton<IVideoBridge, LoopbackVideoBridge>();
-        builder.Services.AddSingleton<IVideoIo>(sp => new WebVideoIo(sp.GetService<IVideoBridge>()));
+        builder.Services.AddSingleton<IVideoIo>(sp => new WebVideoIo(sp.GetService<IVideoBridge>(), sp.GetService<Microsoft.Extensions.Logging.ILogger<WebVideoIo>>()));
 
         // Reading a file that shipped inside the APK. Used to put the example card on the phone the
         // first time the AetherNet tab is opened — see HandedCard.

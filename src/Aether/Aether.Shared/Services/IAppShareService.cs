@@ -3,11 +3,12 @@
 
 namespace Aether.Shared.Services;
 
+/// <summary>
+/// Handing this app to someone nearby. Whether it can, its size and why not are the app's state,
+/// <c>Aether.Shared.State.Said.AppShareState</c>, which screens read and redraw from.
+/// </summary>
 public interface IAppShareService
 {
-    bool IsSupported { get; }
-    long SizeBytes { get; }
-    string? UnavailableReason { get; }
 }
 
 /// <summary>The IAppShareService AetherNetService answers, through its menu.</summary>
@@ -20,16 +21,4 @@ public sealed class AppShareServiceFromService : IAppShareService
         _menu = menu;
     }
 
-    private Shown Now => _menu.Held<Shown>(global::AetherNetNodeService.Ipc.NodeOp.GetAppShare, global::AetherNetNodeService.Ipc.NodeOp.GetAppShare);
-    public bool IsSupported => Now.IsSupported;
-    public long SizeBytes => Now.SizeBytes;
-    public string? UnavailableReason => Now.UnavailableReason;
-
-    // What the service last said this holds.
-    private sealed class Shown
-    {
-        public bool IsSupported { get; init; }
-        public long SizeBytes { get; init; }
-        public string? UnavailableReason { get; init; }
-    }
 }

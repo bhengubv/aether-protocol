@@ -13,38 +13,32 @@ public sealed class ContactService
         _menu.Told += OnTold;
     }
 
-    private Shown Now => _menu.Held<Shown>(global::AetherNetNodeService.Ipc.NodeOp.GetContact, global::AetherNetNodeService.Ipc.NodeOp.EventContact);
-    public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Data.ContactRecord> Contacts => Now.Contacts;
-    public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Data.ContactRecord> Incoming => Now.Incoming;
-    public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Data.ContactRecord> Mutual => Now.Mutual;
-    public string MyInvite => Now.MyInvite;
-
     public async global::System.Threading.Tasks.Task<bool> AddAsync(string tagOrInvite, string via, string? displayName = null)
     {
-        var answer = await _menu.CallAsync<bool>(global::AetherNetNodeService.Ipc.NodeOp.ContactAdd, new { tagOrInvite, via, displayName }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventContact);
+        var answer = await _menu.CallAsync<bool>(global::AetherNetNodeService.Ipc.NodeOp.ContactAdd, new { tagOrInvite, via, displayName }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventContact);
         return answer;
     }
 
     public string DisplayName(string? tag)
     {
-        var answer = _menu.Call<string>(global::AetherNetNodeService.Ipc.NodeOp.ContactDisplayName, new { tag }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventContact);
+        var answer = _menu.Call<string>(global::AetherNetNodeService.Ipc.NodeOp.ContactDisplayName, new { tag });
         return answer;
     }
 
     public bool HasName(string? tag)
     {
-        var answer = _menu.Call<bool>(global::AetherNetNodeService.Ipc.NodeOp.ContactHasName, new { tag }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventContact);
+        var answer = _menu.Call<bool>(global::AetherNetNodeService.Ipc.NodeOp.ContactHasName, new { tag });
         return answer;
     }
 
     public void Remove(string tag)
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.ContactRemove, new { tag }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventContact);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.ContactRemove, new { tag }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventContact);
     }
 
     public bool SetName(string? tag, string? name)
     {
-        var answer = _menu.Call<bool>(global::AetherNetNodeService.Ipc.NodeOp.ContactSetName, new { tag, name }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventContact);
+        var answer = _menu.Call<bool>(global::AetherNetNodeService.Ipc.NodeOp.ContactSetName, new { tag, name }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventContact);
         return answer;
     }
 
@@ -66,14 +60,5 @@ public sealed class ContactService
         {
             case global::AetherNetNodeService.Ipc.NodeOp.EventContact: Changed?.Invoke(); break;
         }
-    }
-
-    // What the service last said this holds.
-    private sealed class Shown
-    {
-        public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Data.ContactRecord> Contacts { get; init; } = default!;
-        public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Data.ContactRecord> Incoming { get; init; } = default!;
-        public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Data.ContactRecord> Mutual { get; init; } = default!;
-        public string MyInvite { get; init; } = default!;
     }
 }

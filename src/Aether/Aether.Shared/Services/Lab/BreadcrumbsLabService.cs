@@ -15,13 +15,9 @@ public sealed class BreadcrumbsLabService : global::System.IDisposable
         _menu.Told += OnTold;
     }
 
-    private Shown Now => _menu.Held<Shown>(global::AetherNetNodeService.Ipc.NodeOp.GetBreadcrumbs, global::AetherNetNodeService.Ipc.NodeOp.EventBreadcrumbs);
-    public bool Busy => Now.Busy;
-    public global::Aether.Shared.Services.Lab.BreadcrumbsLabService.CrumbInfo? Current => Now.Current;
-
     public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.BreadcrumbsLabService.DeviceView> Devices()
     {
-        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.BreadcrumbsLabService.DeviceView>>(global::AetherNetNodeService.Ipc.NodeOp.BreadcrumbsDevices, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventBreadcrumbs);
+        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.BreadcrumbsLabService.DeviceView>>(global::AetherNetNodeService.Ipc.NodeOp.BreadcrumbsDevices, null);
         return answer;
     }
 
@@ -33,29 +29,29 @@ public sealed class BreadcrumbsLabService : global::System.IDisposable
 
     public async global::System.Threading.Tasks.Task DropAsync(string note, global::AetherNet.Space.Models.BreadcrumbType type, int ttlHours)
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.BreadcrumbsDrop, new { note, type, ttlHours }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventBreadcrumbs);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.BreadcrumbsDrop, new { note, type, ttlHours }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventBreadcrumbs);
     }
 
     public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.BreadcrumbsLabService.LogLine> Log()
     {
-        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.BreadcrumbsLabService.LogLine>>(global::AetherNetNodeService.Ipc.NodeOp.BreadcrumbsLog, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventBreadcrumbs);
+        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.BreadcrumbsLabService.LogLine>>(global::AetherNetNodeService.Ipc.NodeOp.BreadcrumbsLog, null);
         return answer;
     }
 
     public void PruneExpired()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.BreadcrumbsPruneExpired, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventBreadcrumbs);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.BreadcrumbsPruneExpired, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventBreadcrumbs);
     }
 
     public async global::System.Threading.Tasks.Task<global::System.Collections.Generic.IReadOnlyList<global::AetherNet.Space.Models.SpaceBreadcrumb>> ScanFromOriginAsync(int radiusCells)
     {
-        var answer = await _menu.CallAsync<global::System.Collections.Generic.IReadOnlyList<global::AetherNet.Space.Models.SpaceBreadcrumb>>(global::AetherNetNodeService.Ipc.NodeOp.BreadcrumbsScanFromOrigin, new { radiusCells }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventBreadcrumbs);
+        var answer = await _menu.CallAsync<global::System.Collections.Generic.IReadOnlyList<global::AetherNet.Space.Models.SpaceBreadcrumb>>(global::AetherNetNodeService.Ipc.NodeOp.BreadcrumbsScanFromOrigin, new { radiusCells }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventBreadcrumbs);
         return answer;
     }
 
     public async global::System.Threading.Tasks.Task SeedStaleNoticeAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.BreadcrumbsSeedStaleNotice, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventBreadcrumbs);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.BreadcrumbsSeedStaleNotice, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventBreadcrumbs);
     }
 
     public event global::System.Action? Changed;
@@ -66,13 +62,6 @@ public sealed class BreadcrumbsLabService : global::System.IDisposable
         {
             case global::AetherNetNodeService.Ipc.NodeOp.EventBreadcrumbs: Changed?.Invoke(); break;
         }
-    }
-
-    // What the service last said this holds.
-    private sealed class Shown
-    {
-        public bool Busy { get; init; }
-        public global::Aether.Shared.Services.Lab.BreadcrumbsLabService.CrumbInfo? Current { get; init; }
     }
 
     public record CrumbInfo(string Note, global::AetherNet.Space.Models.BreadcrumbType Type, int TtlHours, global::System.DateTime ExpiresAtUtc, string ContentHash, int CarriedBy, int Total);

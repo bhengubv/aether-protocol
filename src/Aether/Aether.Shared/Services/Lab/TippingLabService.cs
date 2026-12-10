@@ -13,19 +13,8 @@ public sealed class TippingLabService : global::System.IDisposable
         _menu = global::Aether.Shared.Cache.ServiceMenu.Now;
         _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.NewTippingLab, null);
         _menu.Told += OnTold;
+        _menu.AskAfresh(global::AetherNetNodeService.Ipc.NodeOp.EventTippingLab);
     }
-
-    private Shown Now => _menu.Held<Shown>(global::AetherNetNodeService.Ipc.NodeOp.GetTippingLab, global::AetherNetNodeService.Ipc.NodeOp.EventTippingLab);
-    public short Boost => Now.Boost;
-    public decimal DailyTotal => Now.DailyTotal;
-    public global::AetherNet.Protocol.MeshPacket? LastPacket => Now.LastPacket;
-    public bool? LastTipAccepted => Now.LastTipAccepted;
-    public int PendingRewards => Now.PendingRewards;
-    public int PendingTips => Now.PendingTips;
-    public global::AetherNet.Tipping.Models.TipPolicy? Policy => Now.Policy;
-    public string RecipientPetname => Now.RecipientPetname;
-    public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.SimulatedTipSettlementProvider.Ledger> Settlements => Now.Settlements;
-    public global::AetherNet.Tipping.Models.QoSTier Tier => Now.Tier;
 
     public void Dispose()
     {
@@ -35,28 +24,28 @@ public sealed class TippingLabService : global::System.IDisposable
 
     public async global::System.Threading.Tasks.Task SendMeshTipAsync(decimal amount)
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.TippingLabSendMeshTip, new { amount }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventTippingLab);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.TippingLabSendMeshTip, new { amount }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventTippingLab);
     }
 
     public async global::System.Threading.Tasks.Task SetConsistencyAsync(short score)
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.TippingLabSetConsistency, new { score }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventTippingLab);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.TippingLabSetConsistency, new { score }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventTippingLab);
     }
 
     public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.TippingLabService.LogLine> Snapshot()
     {
-        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.TippingLabService.LogLine>>(global::AetherNetNodeService.Ipc.NodeOp.TippingLabSnapshot, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventTippingLab);
+        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.TippingLabService.LogLine>>(global::AetherNetNodeService.Ipc.NodeOp.TippingLabSnapshot, null);
         return answer;
     }
 
     public async global::System.Threading.Tasks.Task StartAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.TippingLabStart, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventTippingLab);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.TippingLabStart, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventTippingLab);
     }
 
     public async global::System.Threading.Tasks.Task TipOnDeviceAsync(decimal amount)
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.TippingLabTipOnDevice, new { amount }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventTippingLab);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.TippingLabTipOnDevice, new { amount }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventTippingLab);
     }
 
     public event global::System.Action? Changed;
@@ -67,21 +56,6 @@ public sealed class TippingLabService : global::System.IDisposable
         {
             case global::AetherNetNodeService.Ipc.NodeOp.EventTippingLab: Changed?.Invoke(); break;
         }
-    }
-
-    // What the service last said this holds.
-    private sealed class Shown
-    {
-        public short Boost { get; init; }
-        public decimal DailyTotal { get; init; }
-        public global::AetherNet.Protocol.MeshPacket? LastPacket { get; init; }
-        public bool? LastTipAccepted { get; init; }
-        public int PendingRewards { get; init; }
-        public int PendingTips { get; init; }
-        public global::AetherNet.Tipping.Models.TipPolicy? Policy { get; init; }
-        public string RecipientPetname { get; init; } = default!;
-        public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.SimulatedTipSettlementProvider.Ledger> Settlements { get; init; } = default!;
-        public global::AetherNet.Tipping.Models.QoSTier Tier { get; init; }
     }
 
     public record LogLine(string Text, bool Emphasis);

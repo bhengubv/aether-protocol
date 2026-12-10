@@ -1,6 +1,10 @@
 @page "/lab/sos"
 @using Aether.Shared.Services.Lab
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.SosLabState> SosLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@SosLabSaid" Redraw="@StateHasChanged" />
+@if (SosLabSaid.Value.Known)
+{
 
 @* A life-safety SOS, driven live across five in-process phones. One broadcast floods the mesh; every
    node re-broadcasts; the same packet reaching a node twice is dropped — and the counter shows exactly
@@ -31,7 +35,7 @@
         <div class="sos-actions">
             <button class="btn ink" @onclick="Broadcast" disabled="@(_busy || string.IsNullOrWhiteSpace(_message))">Broadcast to everyone nearby</button>
             <button class="btn ghost" @onclick="RateLimit" disabled="@_busy">Test the rate limit</button>
-            @if (!_lab.LiveActive)
+            @if (!SosLabSaid.Value.LiveActive)
             {
                 <button class="btn ghost" @onclick="CheckIn" disabled="@_busy">Start a check-in</button>
             }
@@ -45,19 +49,19 @@
     <section class="sos-panels">
         <div class="sos-panel">
             <div class="sos-panel-l">Reach</div>
-            <div class="sos-panel-n">@_lab.ReachCount</div>
-            <div class="sos-panel-s">@(_lab.ReachCount == 0 ? "no acknowledgements yet" : string.Join(", ", _lab.Responders))</div>
+            <div class="sos-panel-n">@SosLabSaid.Value.ReachCount</div>
+            <div class="sos-panel-s">@(SosLabSaid.Value.ReachCount == 0 ? "no acknowledgements yet" : string.Join(", ", SosLabSaid.Value.Responders))</div>
         </div>
         <div class="sos-panel">
             <div class="sos-panel-l">Dedup</div>
-            <div class="sos-panel-n">@_lab.Suppressed</div>
-            <div class="sos-panel-s">refloods suppressed of @_lab.WireDeliveries wire deliveries (@_lab.DistinctReceptions distinct)</div>
+            <div class="sos-panel-n">@SosLabSaid.Value.Suppressed</div>
+            <div class="sos-panel-s">refloods suppressed of @SosLabSaid.Value.WireDeliveries wire deliveries (@SosLabSaid.Value.DistinctReceptions distinct)</div>
         </div>
-        @if (_lab.LiveActive || _lab.LiveStatus != "idle")
+        @if (SosLabSaid.Value.LiveActive || SosLabSaid.Value.LiveStatus != "idle")
         {
             <div class="sos-panel wide">
                 <div class="sos-panel-l">Check-in lifecycle</div>
-                <div class="sos-panel-status">@_lab.LiveStatus</div>
+                <div class="sos-panel-status">@SosLabSaid.Value.LiveStatus</div>
             </div>
         }
     </section>
@@ -66,7 +70,7 @@
         <div class="sos-eyebrow">Escalation policy — the pure, unit-tested decisions</div>
         <table class="sos-table">
             <tbody>
-                @foreach (var row in _lab.EscalationTable)
+                @foreach (var row in SosLabSaid.Value.EscalationTable)
                 {
                     <tr>
                         <td class="sos-t-scn">@row.Scenario</td>
@@ -85,6 +89,8 @@
         }
     </section>
 </div>
+
+}
 
 @code {
     private SosLabService _lab = null!;

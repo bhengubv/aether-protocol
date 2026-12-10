@@ -5,6 +5,13 @@
    ========================================================================= */
 
 :root {
+    /* How much of the page the phone's own bars cover. The WebView says so itself (env()) when it can;
+       AngelDust's (AOSP WebView 134, Android 16) says 0 while Android 16 draws the app under its status
+       bar, so the header sat beneath the clock (2026-12-10). The app tells the page too (--sys-top and
+       --sys-bottom, from the window's insets), and the larger of the two is used: never counted twice. */
+    --inset-top: max(env(safe-area-inset-top, 0px), var(--sys-top, 0px));
+    --inset-bottom: max(env(safe-area-inset-bottom, 0px), var(--sys-bottom, 0px));
+
     /* Three colours. The ground takes one, so the text is what is left.
 
        Light: the page is WHITE and the text is BLUE. Black on white is a newspaper — it is the most

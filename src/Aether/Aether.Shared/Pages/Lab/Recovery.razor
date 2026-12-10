@@ -1,6 +1,10 @@
 @page "/lab/recovery"
 @using Aether.Shared.Services.Lab
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.RecoveryLabState> RecoveryLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@RecoveryLabSaid" Redraw="@StateHasChanged" />
+@if (RecoveryLabSaid.Value.Known)
+{
 
 @* The identity is the words. Nothing else holds it.
 
@@ -106,18 +110,20 @@
     .rec-out-tags b { font-weight: 800; opacity: 1; }
 </style>
 
+}
+
 @code {
     // The lab runs in AetherNetService; this page shows it and passes on what the person does. The private key
     // stays there: this page only ever has the words and the tags.
     private RecoveryLabService _lab = null!;
 
-    private string _tagA => _lab.TagA;
-    private string[] _words => _lab.Words.ToArray();
-    private string _entered => _lab.Entered;
-    private bool _valid => _lab.Valid;
-    private string? _result => _lab.Result;
-    private string? _tagB => _lab.TagB;
-    private bool _match => _lab.Match;
+    private string _tagA => RecoveryLabSaid.Value.TagA;
+    private string[] _words => RecoveryLabSaid.Value.Words.ToArray();
+    private string _entered => RecoveryLabSaid.Value.Entered;
+    private bool _valid => RecoveryLabSaid.Value.Valid;
+    private string? _result => RecoveryLabSaid.Value.Result;
+    private string? _tagB => RecoveryLabSaid.Value.TagB;
+    private bool _match => RecoveryLabSaid.Value.Match;
 
     protected override void OnInitialized()
     {

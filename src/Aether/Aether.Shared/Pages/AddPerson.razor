@@ -3,11 +3,16 @@
 @using Aether.Shared.Services
 @using Microsoft.Extensions.DependencyInjection
 @implements IDisposable
-@inject IIdentityService Me
 @inject ContactService Contacts
 @inject IRadioMesh Radio
 @inject NavigationManager Nav
 @inject IServiceProvider Services
+@inject Fluxor.IState<global::Aether.Shared.State.Said.IdentityState> IdentitySaid
+@inject Fluxor.IState<global::Aether.Shared.State.Said.ContactState> ContactSaid
+@inject Fluxor.IState<global::Aether.Shared.State.Said.RadioMeshState> RadioMeshSaid
+<Aether.Shared.State.Said.RedrawOn State="@IdentitySaid" Redraw="@StateHasChanged" />
+<Aether.Shared.State.Said.RedrawOn State="@ContactSaid" Redraw="@StateHasChanged" />
+<Aether.Shared.State.Said.RedrawOn State="@RadioMeshSaid" Redraw="@StateHasChanged" />
 
 <PageTitle>Aether — add someone</PageTitle>
 
@@ -17,7 +22,7 @@
 
     <section class="mine">
         <div class="mine-label">Your AetherTag</div>
-        <div class="mine-tag">@Me.AetherTag</div>
+        <div class="mine-tag">@IdentitySaid.Value.AetherTag</div>
         <div class="qr">@((MarkupString)_qrSvg)</div>
         <div class="mine-hint">Let them scan this, or read it out.</div>
         @if (_share is { CanShare: true })
@@ -107,8 +112,8 @@
     {
         Contacts.Changed += OnChanged;
         Radio.Changed += OnChanged;
-        _qrSvg = QrSvg.Render(Contacts.MyInvite);
-        _qrPng = QrSvg.Png(Contacts.MyInvite);
+        _qrSvg = QrSvg.Render(ContactSaid.Value.MyInvite);
+        _qrPng = QrSvg.Png(ContactSaid.Value.MyInvite);
 
         // Optional: only the phone heads register a share sheet / camera scanner — a plain web page has
         // neither, and asking for them there returns null rather than throwing, so the buttons that need
@@ -122,12 +127,12 @@
     private void OnChanged() => _ = InvokeAsync(() => { Refresh(); StateHasChanged(); });
 
     /// <summary>Whether this person can hear us at this moment — the same test People uses.</summary>
-    private bool Here(ContactRecord c) => Radio.IsLinked && Radio.PeerTag == c.Tag;
+    private bool Here(ContactRecord c) => RadioMeshSaid.Value.IsLinked && RadioMeshSaid.Value.PeerTag == c.Tag;
 
     private void Refresh()
     {
-        _incoming = Contacts.Incoming;
-        _mutual = Contacts.Mutual;
+        _incoming = ContactSaid.Value.Incoming;
+        _mutual = ContactSaid.Value.Mutual;
     }
 
     private async Task Add()
@@ -209,7 +214,7 @@
     private async Task ShareLink()
     {
         if (_share is null) return;
-        try { await _share.ShareLinkAsync(Me.AetherTag, Contacts.MyInvite); }
+        try { await _share.ShareLinkAsync(IdentitySaid.Value.AetherTag, ContactSaid.Value.MyInvite); }
         catch { /* backed out of the share sheet, or it is unavailable — nothing to report */ }
     }
 
@@ -217,7 +222,7 @@
     private async Task ShareQr()
     {
         if (_share is null) return;
-        try { await _share.ShareQrAsync(Me.AetherTag, _qrPng); }
+        try { await _share.ShareQrAsync(IdentitySaid.Value.AetherTag, _qrPng); }
         catch { /* backed out of the share sheet, or it is unavailable */ }
     }
 

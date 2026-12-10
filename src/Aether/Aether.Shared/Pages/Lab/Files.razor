@@ -1,6 +1,10 @@
 @page "/lab/files"
 @using Aether.Shared.Services.Lab
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.FilesLabState> FilesLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@FilesLabSaid" Redraw="@StateHasChanged" />
+@if (FilesLabSaid.Value.Known)
+{
 
 @* Chunked mesh file distribution, and a genuinely parallel multi-peer download. A blob is content-
    addressed into a descriptor — SHA-256 per chunk, a SHA-256 root over the chunk hashes — then split
@@ -29,7 +33,7 @@
             <button class="btn ink" @onclick="() => _lab.Publish(_sizeKb)">Publish</button>
         </div>
 
-        @if (_lab.Published is { } p)
+        @if (FilesLabSaid.Value.Published is { } p)
         {
             <div class="fil-out">
                 <div class="fil-grid">
@@ -50,9 +54,9 @@
             <span class="fil-chip"><span class="fil-sw b"></span>odd → Seeder B</span>
             <span class="fil-chip"><span class="fil-sw off"></span>not yet here</span>
         </div>
-        <button class="btn" @onclick="RunDownload" disabled="@_lab.Running">@(_lab.Running ? "Pulling…" : "Run the download")</button>
+        <button class="btn" @onclick="RunDownload" disabled="@FilesLabSaid.Value.Running">@(FilesLabSaid.Value.Running ? "Pulling…" : "Run the download")</button>
 
-        @if (_lab.Published is { } pp)
+        @if (FilesLabSaid.Value.Published is { } pp)
         {
             var have = _lab.HaveSnapshot();
             <div class="fil-bitmap">
@@ -65,7 +69,7 @@
             </div>
         }
 
-        @if (_lab.Report is { } r)
+        @if (FilesLabSaid.Value.Report is { } r)
         {
             <div class="fil-out">
                 <div class="fil-verify @(r.Verified ? "ok" : "bad")">
@@ -89,7 +93,7 @@
         <p class="fil-note">The Self-Assembling Peer Interleaving session takes each peer's availability bitmap and hands out a random, non-overlapping subset — so two peers never fetch the same chunk in flight.</p>
         <button class="btn ghost" @onclick="() => _lab.RunChunkShuffle()">Assign across two peers</button>
 
-        @if (_lab.Shuffle is { } s)
+        @if (FilesLabSaid.Value.Shuffle is { } s)
         {
             <div class="fil-out">
                 <div class="fil-row"><span class="fil-k">Seeder A gets</span><span class="fil-v mono">[@string.Join(", ", s.AssignedA)]</span></div>
@@ -101,16 +105,18 @@
 
     @* ── Wire log ────────────────────────────────────────────────────────────── *@
     <section class="fil-log">
-        @foreach (var line in _lab.Log)
+        @foreach (var line in FilesLabSaid.Value.Log)
         {
             <div class="fil-line"><span class="fil-who">@line.Who</span><span class="fil-text">@line.Text</span></div>
         }
-        @if (_lab.Log.Count == 0)
+        @if (FilesLabSaid.Value.Log.Count == 0)
         {
             <div class="fil-line fil-empty">Publish a blob, then run the download. Every byte moves over the real content protocol.</div>
         }
     </section>
 </div>
+
+}
 
 @code {
     private readonly FilesLabService _lab = new();

@@ -2,6 +2,10 @@
 @using Aether.Shared.Services.Lab
 @using AetherNet.Tipping.Models
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.TippingLabState> TippingLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@TippingLabSaid" Redraw="@StateHasChanged" />
+@if (TippingLabSaid.Value.Known)
+{
 
 @* A Lab surface for the tipping / creator-rewards path: the real mesh TipPacket
    (MeshTipService), the on-device SDPKT-settled client (TippingService + AetherRewardService), and
@@ -24,7 +28,7 @@
         <div class="tp-glabel">Send a tip over the mesh</div>
         <div class="tp-card tp-pad">
             <p class="tp-ex"><span class="mono">MeshTipService</span> puts a real, Ed25519-signed
-                <span class="mono">TipPacket</span> (type 24) on a two-node mesh; @_lab.RecipientPetname
+                <span class="mono">TipPacket</span> (type 24) on a two-node mesh; @TippingLabSaid.Value.RecipientPetname
                 verifies it and its wallet seam settles — in play money.</p>
 
             <div class="tp-amt">
@@ -33,20 +37,20 @@
                 <button class="tp-btn" @onclick="SendMesh">Send over mesh →</button>
             </div>
 
-            @if (_lab.LastPacket is { } p)
+            @if (TippingLabSaid.Value.LastPacket is { } p)
             {
                 <div class="tp-packet">
                     <span class="tp-chip">TipPacket · type @((int)p.Type)</span>
                     <span class="mono">envelope sig @p.Signature.Length B</span>
-                    <span class="mono">→ @_lab.RecipientPetname</span>
+                    <span class="mono">→ @TippingLabSaid.Value.RecipientPetname</span>
                 </div>
             }
 
-            @if (_lab.Settlements.Count > 0)
+            @if (TippingLabSaid.Value.Settlements.Count > 0)
             {
                 <div class="tp-ledger">
-                    <div class="tp-ledger-h">@(_lab.RecipientPetname)'s wallet · simulated</div>
-                    @foreach (var s in Enumerable.Reverse(_lab.Settlements))
+                    <div class="tp-ledger-h">@(TippingLabSaid.Value.RecipientPetname)'s wallet · simulated</div>
+                    @foreach (var s in Enumerable.Reverse(TippingLabSaid.Value.Settlements))
                     {
                         <div class="tp-lentry">
                             <span class="tp-lamt">+R@(s.AmountZar.ToString("0.00"))</span>
@@ -73,19 +77,19 @@
                 <button class="tp-btn" @onclick="QueueTip">Queue a tip</button>
             </div>
 
-            @if (_lab.Policy is { } pol)
+            @if (TippingLabSaid.Value.Policy is { } pol)
             {
                 <div class="tp-policy">Policy band: R@(pol.MinAmount.ToString("0.00"))–R@(pol.MaxAmount.ToString("0.00")),
                     daily cap R@(pol.DailyCapPerTipper.ToString("0.00")).</div>
             }
 
             <div class="tp-stats">
-                <div class="tp-stat"><span class="tp-sv">@_lab.PendingTips</span><span class="tp-sl">tips queued</span></div>
-                <div class="tp-stat"><span class="tp-sv">R@(_lab.DailyTotal.ToString("0.00"))</span><span class="tp-sl">tipped today</span></div>
-                <div class="tp-stat"><span class="tp-sv">@_lab.PendingRewards</span><span class="tp-sl">XP pending</span></div>
+                <div class="tp-stat"><span class="tp-sv">@TippingLabSaid.Value.PendingTips</span><span class="tp-sl">tips queued</span></div>
+                <div class="tp-stat"><span class="tp-sv">R@(TippingLabSaid.Value.DailyTotal.ToString("0.00"))</span><span class="tp-sl">tipped today</span></div>
+                <div class="tp-stat"><span class="tp-sv">@TippingLabSaid.Value.PendingRewards</span><span class="tp-sl">XP pending</span></div>
             </div>
 
-            @if (_lab.LastTipAccepted == false)
+            @if (TippingLabSaid.Value.LastTipAccepted == false)
             {
                 <div class="tp-note">Last tip was refused — outside policy or over the cap. Service is
                     unaffected; a tip is never an access gate.</div>
@@ -111,7 +115,7 @@
             <div class="tp-ladder">
                 @foreach (var rung in Ladder)
                 {
-                    <div class="tp-rung @(rung.Tier == _lab.Tier ? "on" : null)">
+                    <div class="tp-rung @(rung.Tier == TippingLabSaid.Value.Tier ? "on" : null)">
                         <span class="tp-rt">@rung.Tier</span>
                         <span class="tp-rr">@rung.Range</span>
                         <span class="tp-rb">+@rung.Boost</span>
@@ -119,7 +123,7 @@
                 }
             </div>
 
-            <div class="tp-qnow">Now: <b>@_lab.Tier</b> tier, routing-quality boost <b>+@_lab.Boost</b>.</div>
+            <div class="tp-qnow">Now: <b>@TippingLabSaid.Value.Tier</b> tier, routing-quality boost <b>+@TippingLabSaid.Value.Boost</b>.</div>
         </div>
     </section>
 
@@ -133,6 +137,8 @@
         </div>
     </section>
 </div>
+
+}
 
 @code {
     private readonly TippingLabService _lab = new();

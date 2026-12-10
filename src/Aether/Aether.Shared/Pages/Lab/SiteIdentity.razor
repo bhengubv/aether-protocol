@@ -1,6 +1,10 @@
 @page "/lab/site-identity"
 @using Aether.Shared.Services.Lab
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.SiteIdentityLabState> SiteIdentityLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@SiteIdentityLabSaid" Redraw="@StateHasChanged" />
+@if (SiteIdentityLabSaid.Value.Known)
+{
 
 @* One person, a different face at every door.
 
@@ -118,15 +122,17 @@
     }
 </style>
 
+}
+
 @code {
     // The lab runs in AetherNetService; this page shows it and passes on what the person does.
     private SiteIdentityLabService _lab = null!;
 
-    private string _masterTag => _lab.MasterTag;
-    private IReadOnlyList<SiteIdentityLabService.SiteView> _sites => _lab.Sites;
-    private string _newSite { get => _lab.NewSite; set => _lab.NewSite = value; }
-    private string? _addNote => _lab.AddNote;
-    private bool CanAddTyped => _lab.CanAddTyped;
+    private string _masterTag => SiteIdentityLabSaid.Value.MasterTag;
+    private IReadOnlyList<SiteIdentityLabService.SiteView> _sites => SiteIdentityLabSaid.Value.Sites;
+    private string _newSite { get => SiteIdentityLabSaid.Value.NewSite; set => _lab.NewSite = value; }
+    private string? _addNote => SiteIdentityLabSaid.Value.AddNote;
+    private bool CanAddTyped => SiteIdentityLabSaid.Value.CanAddTyped;
 
     protected override void OnInitialized()
     {

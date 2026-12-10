@@ -13,78 +13,70 @@ public sealed class MapLabService : global::System.IDisposable
         _menu = global::Aether.Shared.Cache.ServiceMenu.Now;
         _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.NewMap, null);
         _menu.Told += OnTold;
+        _menu.AskAfresh(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
     }
-
-    private Shown Now => _menu.Held<Shown>(global::AetherNetNodeService.Ipc.NodeOp.GetMap, global::AetherNetNodeService.Ipc.NodeOp.EventMap);
-    public global::Aether.Shared.Services.Lab.MapLabService.HoursConflictView? HoursConflict => Now.HoursConflict;
-    public bool LeratoEdited => Now.LeratoEdited;
-    public global::System.Collections.Generic.IReadOnlyList<string> Log => Now.Log;
-    public bool Merged => Now.Merged;
-    public global::Aether.Shared.Services.Lab.MapLabService.ObservedView Observed => Now.Observed;
-    public string OwnerKeyShort => Now.OwnerKeyShort;
-    public bool ThaboEdited => Now.ThaboEdited;
 
     public void ConfirmRamp()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.MapConfirmRamp, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.MapConfirmRamp, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
     }
 
     public void Downvote()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.MapDownvote, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.MapDownvote, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
     }
 
     public void EditAsLerato()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.MapEditAsLerato, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.MapEditAsLerato, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
     }
 
     public void EditAsThabo()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.MapEditAsThabo, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.MapEditAsThabo, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
     }
 
     public void Merge()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.MapMerge, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.MapMerge, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
     }
 
     public async global::System.Threading.Tasks.Task MoveQueryAsync(int row, int col)
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.MapMoveQuery, new { row, col }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.MapMoveQuery, new { row, col }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
     }
 
     public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.MapLabService.CellView> ProximityCells()
     {
-        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.MapLabService.CellView>>(global::AetherNetNodeService.Ipc.NodeOp.MapProximityCells, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
+        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.MapLabService.CellView>>(global::AetherNetNodeService.Ipc.NodeOp.MapProximityCells, null);
         return answer;
     }
 
     public void ReconfirmRamp()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.MapReconfirmRamp, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.MapReconfirmRamp, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
     }
 
     public global::Aether.Shared.Services.Lab.MapLabService.FeatureView Replica(bool thabo)
     {
-        var answer = _menu.Call<global::Aether.Shared.Services.Lab.MapLabService.FeatureView>(global::AetherNetNodeService.Ipc.NodeOp.MapReplica, new { thabo }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
+        var answer = _menu.Call<global::Aether.Shared.Services.Lab.MapLabService.FeatureView>(global::AetherNetNodeService.Ipc.NodeOp.MapReplica, new { thabo });
         return answer;
     }
 
     public void Reset()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.MapReset, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.MapReset, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
     }
 
     public bool TryImpostorMerge()
     {
-        var answer = _menu.Call<bool>(global::AetherNetNodeService.Ipc.NodeOp.MapTryImpostorMerge, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
+        var answer = _menu.Call<bool>(global::AetherNetNodeService.Ipc.NodeOp.MapTryImpostorMerge, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
         return answer;
     }
 
     public void Upvote()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.MapUpvote, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.MapUpvote, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventMap);
     }
 
     /// <summary>Stop listening for what the lab says changed.</summary>
@@ -98,18 +90,6 @@ public sealed class MapLabService : global::System.IDisposable
         {
             case global::AetherNetNodeService.Ipc.NodeOp.EventMap: Changed?.Invoke(); break;
         }
-    }
-
-    // What the service last said this holds.
-    private sealed class Shown
-    {
-        public global::Aether.Shared.Services.Lab.MapLabService.HoursConflictView? HoursConflict { get; init; }
-        public bool LeratoEdited { get; init; }
-        public global::System.Collections.Generic.IReadOnlyList<string> Log { get; init; } = default!;
-        public bool Merged { get; init; }
-        public global::Aether.Shared.Services.Lab.MapLabService.ObservedView Observed { get; init; } = default!;
-        public string OwnerKeyShort { get; init; } = default!;
-        public bool ThaboEdited { get; init; }
     }
 
     public record AttrView(string Key, string Value, string Clock);

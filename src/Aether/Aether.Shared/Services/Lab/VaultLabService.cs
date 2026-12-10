@@ -16,23 +16,17 @@ public sealed class VaultLabService : global::System.IDisposable
         _menu = global::Aether.Shared.Cache.ServiceMenu.Now;
         _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.NewVaultLab, null);
         _menu.Told += OnTold;
+        _menu.AskAfresh(global::AetherNetNodeService.Ipc.NodeOp.EventVaultLab);
     }
 
-    private Shown Now => _menu.Held<Shown>(global::AetherNetNodeService.Ipc.NodeOp.GetVaultLab, global::AetherNetNodeService.Ipc.NodeOp.EventVaultLab);
-    public bool HasBackup => Now.HasBackup;
-    public global::AetherNet.Vault.Models.VaultHealth? Health => Now.Health;
-    public bool IntegrityOk => Now.IntegrityOk;
-    public int OnlineCount => Now.OnlineCount;
-    public string? Recovered => Now.Recovered;
     public string Secret
     {
-        get => Now.Secret;
-        set { _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.SetVaultLabSecret, new { value }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventVaultLab); }
+        set { _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.SetVaultLabSecret, new { value }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventVaultLab); }
     }
 
     public async global::System.Threading.Tasks.Task BackupAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.VaultLabBackup, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventVaultLab);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.VaultLabBackup, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventVaultLab);
     }
 
     public void Dispose()
@@ -43,39 +37,39 @@ public sealed class VaultLabService : global::System.IDisposable
 
     public async global::System.Threading.Tasks.Task LocateShardAsync(int index)
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.VaultLabLocateShard, new { index }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventVaultLab);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.VaultLabLocateShard, new { index }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventVaultLab);
     }
 
     public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.VaultLabService.LogLine> Log()
     {
-        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.VaultLabService.LogLine>>(global::AetherNetNodeService.Ipc.NodeOp.VaultLabLog, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventVaultLab);
+        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.VaultLabService.LogLine>>(global::AetherNetNodeService.Ipc.NodeOp.VaultLabLog, null);
         return answer;
     }
 
     public async global::System.Threading.Tasks.Task ReReplicateAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.VaultLabReReplicate, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventVaultLab);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.VaultLabReReplicate, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventVaultLab);
     }
 
     public async global::System.Threading.Tasks.Task RecoverAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.VaultLabRecover, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventVaultLab);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.VaultLabRecover, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventVaultLab);
     }
 
     public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.VaultLabService.ShardView> Shards()
     {
-        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.VaultLabService.ShardView>>(global::AetherNetNodeService.Ipc.NodeOp.VaultLabShards, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventVaultLab);
+        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.VaultLabService.ShardView>>(global::AetherNetNodeService.Ipc.NodeOp.VaultLabShards, null);
         return answer;
     }
 
     public void Start()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.VaultLabStart, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventVaultLab);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.VaultLabStart, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventVaultLab);
     }
 
     public async global::System.Threading.Tasks.Task ToggleShardAsync(int index)
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.VaultLabToggleShard, new { index }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventVaultLab);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.VaultLabToggleShard, new { index }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventVaultLab);
     }
 
     public event global::System.Action? Changed;
@@ -86,17 +80,6 @@ public sealed class VaultLabService : global::System.IDisposable
         {
             case global::AetherNetNodeService.Ipc.NodeOp.EventVaultLab: Changed?.Invoke(); break;
         }
-    }
-
-    // What the service last said this holds.
-    private sealed class Shown
-    {
-        public bool HasBackup { get; init; }
-        public global::AetherNet.Vault.Models.VaultHealth? Health { get; init; }
-        public bool IntegrityOk { get; init; }
-        public int OnlineCount { get; init; }
-        public string? Recovered { get; init; }
-        public string Secret { get; init; } = default!;
     }
 
     public record LogLine(string Text, bool Strong);

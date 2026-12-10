@@ -47,6 +47,7 @@ public record Account(string DisplayName, string Avatar, long RecoveryBackedUpMs
 public record CallRecord(string Id, string PeerTag, bool Outgoing, long StartedMs, long ConnectedMs, long EndedMs, string Reason, string? EndedBy = null, string? Why = null)
 {
     public bool Missed { get; init; }
+    public bool Declined { get; init; }
     public bool Connected { get; init; }
     public global::System.TimeSpan? Duration { get; init; }
     public global::System.DateTimeOffset StartedAt { get; init; }

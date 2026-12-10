@@ -9,6 +9,10 @@
 @inject QuietHelpService Help
 @inject AetherStore Store
 @inject IServiceProvider Services
+@inject Fluxor.IState<global::Aether.Shared.State.Said.QuietHelpState> QuietHelpSaid
+<Aether.Shared.State.Said.RedrawOn State="@QuietHelpSaid" Redraw="@StateHasChanged" />
+@if (QuietHelpSaid.Value.Known)
+{
 
 <PageTitle>Aether — Quiet help</PageTitle>
 
@@ -19,7 +23,7 @@
         safe. Your phone stays quiet; theirs does not.
     </p>
 
-    @if (!Help.Available)
+    @if (!QuietHelpSaid.Value.Available)
     {
         <section class="group">
             <div class="about"><span class="about-body"><span class="about-s">
@@ -110,11 +114,11 @@
     }
 
     @* The people who chose you. Theirs is the emergency, so this is the loud half of the screen. *@
-    @if (Help.Watching.Count > 0)
+    @if (QuietHelpSaid.Value.Watching.Count > 0)
     {
         <section class="group">
             <div class="glabel">Asking you for help</div>
-            @foreach (var person in Help.Watching)
+            @foreach (var person in QuietHelpSaid.Value.Watching)
             {
                 <div class="about qhelp-case">
                     <span class="about-body">
@@ -207,6 +211,8 @@
     .qhelp-case { border-left: 3px solid #d7263d; }
 </style>
 
+}
+
 @code {
     private bool _busy;
     private IAetherNetServiceSettings? _serviceSettings;
@@ -221,11 +227,11 @@
     private void OpenServicePage() => _settingsFailed = _serviceSettings?.Ask("Quiet help") != true
         && !(_serviceSettings?.Open(PermissionPage.AppInfo) ?? false);
 
-    private HelpState Mine => Help.Mine;
+    private HelpState Mine => QuietHelpSaid.Value.Mine;
 
     private IReadOnlyList<ContactRecord> Contacts { get; set; } = [];
 
-    private bool CanAsk => Help.Available && Mine.Guardians.Count > 0;
+    private bool CanAsk => QuietHelpSaid.Value.Available && Mine.Guardians.Count > 0;
 
     private static readonly (HelpTrigger Which, string Name, string On, string Off)[] Triggers =
     [

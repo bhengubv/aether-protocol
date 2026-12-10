@@ -1,6 +1,10 @@
 @page "/lab/petnames"
 @using Aether.Shared.Services.Lab
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.PetnamesLabState> PetnamesLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@PetnamesLabSaid" Redraw="@StateHasChanged" />
+@if (PetnamesLabSaid.Value.Known)
+{
 
 @* Memorable names, owned locally, answerable to no registry.
 
@@ -136,19 +140,21 @@
     .pet-foot { margin: 2px 0 0; font-size: 12.5px; font-weight: 500; line-height: 1.5; color: var(--ink); opacity: .7; }
 </style>
 
+}
+
 @code {
     // The lab runs in AetherNetService; this page shows it and passes on what the person does.
     private PetnamesLabService _lab = null!;
 
-    private PetnamesLabService.Registry _me => _lab.Me;
-    private PetnamesLabService.Registry _peer => _lab.Peer;
-    private IReadOnlyList<string> _people => _lab.People;
-    private string _formTag { get => _lab.FormTag; set => _lab.FormTag = value; }
-    private string _formName { get => _lab.FormName; set => _lab.FormName = value; }
-    private string _resolveName { get => _lab.ResolveName; set => _lab.ResolveName = value; }
-    private string _resolveOut => _lab.ResolveOut;
-    private string? _note => _lab.Note;
-    private string? _gossipOut => _lab.GossipOut;
+    private PetnamesLabService.Registry _me => PetnamesLabSaid.Value.Me;
+    private PetnamesLabService.Registry _peer => PetnamesLabSaid.Value.Peer;
+    private IReadOnlyList<string> _people => PetnamesLabSaid.Value.People;
+    private string _formTag { get => PetnamesLabSaid.Value.FormTag; set => _lab.FormTag = value; }
+    private string _formName { get => PetnamesLabSaid.Value.FormName; set => _lab.FormName = value; }
+    private string _resolveName { get => PetnamesLabSaid.Value.ResolveName; set => _lab.ResolveName = value; }
+    private string _resolveOut => PetnamesLabSaid.Value.ResolveOut;
+    private string? _note => PetnamesLabSaid.Value.Note;
+    private string? _gossipOut => PetnamesLabSaid.Value.GossipOut;
 
     protected override void OnInitialized()
     {

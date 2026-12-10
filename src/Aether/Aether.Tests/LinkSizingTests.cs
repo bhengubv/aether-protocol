@@ -54,13 +54,14 @@ public class LinkSizingTests
     /// </summary>
     /// <remarks>
     /// These drifted apart once already: the encoder captured 640x360 while the ceiling was still the
-    /// 800 kbps chosen for 1280x720, so adaptation climbed to twice what the picture needed on every
-    /// healthy link. 400 kbps is the WebRTC reference figure for H.264 webcam at that size.
+    /// 800 kbps chosen for 1280x720. The picture is 1280x720 again where the encoder takes it, and its
+    /// ceiling is 1.2 Mbps; it starts lower and climbs only on a comfortable link.
     /// </remarks>
     [Fact]
     public void The_ceiling_matches_the_picture_that_is_sent()
     {
-        Assert.Equal(400_000, MediaBitrate.VideoCeilingBps);
+        Assert.Equal(1_200_000, MediaBitrate.VideoCeilingBps);
+        Assert.True(MediaBitrate.VideoStartBps < MediaBitrate.VideoCeilingBps, "video starts below its ceiling and earns the rest");
         Assert.True(MediaBitrate.VideoCeilingBps > MediaBitrate.VideoFloorBps * 2,
             "there has to be room to adapt between the floor and the ceiling");
     }
@@ -185,5 +186,20 @@ public class LinkSizingTests
     {
         Assert.True(MediaBitrate.WorthVideo(strain: 0.2, people: 2));
         Assert.False(MediaBitrate.WorthVideo(strain: 0.2, people: 5));
+    }
+
+    /// <summary>
+    /// A call starts at <see cref="MediaBitrate.VideoStartBps"/>, not at the ceiling: a link that turns out to be
+    /// Wi-Fi Direct is not flooded before it can say so, and a comfortable one climbs to the ceiling within seconds.
+    /// </summary>
+    [Fact]
+    public void A_call_starts_below_the_ceiling_and_climbs_while_the_link_is_comfortable()
+    {
+        var first = MediaBitrate.Video(current: 0, strain: 0.0);
+        Assert.True(first <= MediaBitrate.VideoStartBps * 1.125 + 1, "the first step is from where video starts");
+
+        var now = first;
+        for (var second = 0; second < 15; second++) now = MediaBitrate.Video(now, strain: 0.0);
+        Assert.Equal(MediaBitrate.VideoCeilingBps, now);
     }
 }

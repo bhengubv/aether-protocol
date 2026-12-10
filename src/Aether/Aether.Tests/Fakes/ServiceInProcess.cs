@@ -3,7 +3,9 @@
 extern alias service;
 
 using Aether.Shared.Cache;
+using Bunit;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
 using Svc = service::AetherNetNodeService;
 
@@ -149,10 +151,34 @@ public static class ServiceInProcessExtensions
         var made = service.BuildServiceProvider();
         app.AddSingleton<IServiceCall>(_ => new ServiceInProcess(made));
         app.AddServiceMenu();
+        app.TryAdd(ServiceDescriptor.Singleton(typeof(Microsoft.Extensions.Logging.ILogger<>), typeof(Microsoft.Extensions.Logging.Abstractions.NullLogger<>)));
         app.AddSingleton<global::AetherNetNodeService.IAetherNodeClient>(sp =>
             new global::AetherNetNodeService.NodeFromService(sp.GetRequiredService<ServiceMenu>()));
         return app;
     }
+
+    /// <summary>
+    /// The app's store, started. The app starts it from its root (Routes draws Fluxor's StoreInitializer); a test draws
+    /// one page with no root, and a store nobody started holds every action it is given, so the page's state is never
+    /// asked for and the page never draws what the service said. Started here, on the test's own thread, once every
+    /// service is in: starting it from inside a draw would wait on the thread the draw holds.
+    /// </summary>
+    public static TestContext StartStore(this TestContext ctx)
+    {
+        var store = ctx.Services.GetRequiredService<global::Fluxor.IStore>();
+        if (!store.Initialized.IsCompleted) store.InitializeAsync().GetAwaiter().GetResult();
+
+        // And what the app's root draws beside it: the listener that takes the service's pushes into the store and asks
+        // a class's state again after a page asked the class to do something.
+        if (!Listening.TryGetValue(ctx, out _))
+        {
+            Listening.Add(ctx, ctx.RenderComponent<global::Aether.Shared.State.ServicePushes>());
+        }
+
+        return ctx;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<TestContext, object> Listening = new();
 }
 
 /// <summary>

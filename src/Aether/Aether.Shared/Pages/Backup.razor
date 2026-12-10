@@ -3,10 +3,11 @@
 @using Aether.Shared.Data
 @using Aether.Shared.Services
 @inject INodeIdentityRecovery Recovery
-@inject IIdentityService Me
 @inject IJSRuntime JS
 @inject AetherStore Store
 @inject NavigationManager Nav
+@inject Fluxor.IState<global::Aether.Shared.State.Said.IdentityState> IdentitySaid
+<Aether.Shared.State.Said.RedrawOn State="@IdentitySaid" Redraw="@StateHasChanged" />
 
 @* The one thing the app could not do before: let a person carry their identity off this phone. The tag
    is a function of one Ed25519 key; these 24 words ARE that key, in BIP-39 form, so writing them down is
@@ -19,7 +20,7 @@
 <div class="backup">
     <h1 class="scr-title">Back up your identity</h1>
     <p class="lede">
-        You are <b>@Me.AetherTag</b>. These 24 words are the only way to be that person again on a new
+        You are <b>@IdentitySaid.Value.AetherTag</b>. These 24 words are the only way to be that person again on a new
         phone. Write them down and keep them where only you can reach — anyone who has them is you, and
         without them a lost phone is a lost identity. Aether never sends them anywhere.
     </p>

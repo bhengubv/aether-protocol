@@ -4,6 +4,8 @@
 @inject ChatService Messages
 @inject ContactService Contacts
 @inject NavigationManager Nav
+@inject Fluxor.IState<global::Aether.Shared.State.Said.ContactState> ContactSaid
+<Aether.Shared.State.Said.RedrawOn State="@ContactSaid" Redraw="@StateHasChanged" />
 
 <PageTitle>Aether — new group</PageTitle>
 
@@ -47,7 +49,7 @@
     // Only people who have added you back can be in a group: a message to someone who has not is
     // one that can never be encrypted, and a group full of those is a group that does not work.
     protected override void OnInitialized() =>
-        _people = Contacts.Contacts.Where(c => c.IsMutual).ToArray();
+        _people = ContactSaid.Value.Contacts.Where(c => c.IsMutual).ToArray();
 
     private bool CanCreate => !_busy && _picked.Count > 0 && !string.IsNullOrWhiteSpace(_name);
 

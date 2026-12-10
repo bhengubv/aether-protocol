@@ -13,18 +13,14 @@ public sealed class SosService
         _menu.Told += OnTold;
     }
 
-    private Shown Now => _menu.Held<Shown>(global::AetherNetNodeService.Ipc.NodeOp.GetSos, global::AetherNetNodeService.Ipc.NodeOp.EventSos);
-    public global::System.Collections.Generic.IReadOnlyList<global::AetherNet.Models.SosAlert> Active => Now.Active;
-    public bool CanSend => Now.CanSend;
-
     public async global::System.Threading.Tasks.Task MarkSafeAsync(global::System.Guid id)
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.SosMarkSafe, new { id }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventSos);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.SosMarkSafe, new { id }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventSos);
     }
 
     public async global::System.Threading.Tasks.Task<bool> SendNearbyAsync(string? message, global::System.Threading.CancellationToken cancellationToken = default)
     {
-        var answer = await _menu.CallAsync<bool>(global::AetherNetNodeService.Ipc.NodeOp.SosSendNearby, new { message }, cancellationToken: cancellationToken); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventSos);
+        var answer = await _menu.CallAsync<bool>(global::AetherNetNodeService.Ipc.NodeOp.SosSendNearby, new { message }, cancellationToken: cancellationToken); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventSos);
         return answer;
     }
 
@@ -36,12 +32,5 @@ public sealed class SosService
         {
             case global::AetherNetNodeService.Ipc.NodeOp.EventSos: Changed?.Invoke(); break;
         }
-    }
-
-    // What the service last said this holds.
-    private sealed class Shown
-    {
-        public global::System.Collections.Generic.IReadOnlyList<global::AetherNet.Models.SosAlert> Active { get; init; } = default!;
-        public bool CanSend { get; init; }
     }
 }

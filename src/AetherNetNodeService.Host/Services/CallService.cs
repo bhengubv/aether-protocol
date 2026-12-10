@@ -367,7 +367,7 @@ public sealed class CallService : IDisposable
         if (Current is null || Current.Id != session.Id || Current.State != CallState.Outgoing) return;
 
         T($"{peerTag} did not answer after {RingFor.TotalSeconds:0}s — giving up");
-        _ending = (AetherNetNodeService.Host.Data.CallRecord.ByNobody, "nobody answered");
+        _ending = (AetherNetNodeService.Host.Data.CallRecord.ByNobody, "they didn't answer");
         await HangUpAsync(HangupReason.Timeout).ConfigureAwait(false);
     }
 
@@ -453,7 +453,8 @@ public sealed class CallService : IDisposable
         // Who ended it and why, unless whatever ended it already said: this phone's view of the whole call.
         _ending ??= reason switch
         {
-            HangupReason.Timeout => (AetherNetNodeService.Host.Data.CallRecord.ByNobody, "nobody answered"),
+            HangupReason.Timeout => (AetherNetNodeService.Host.Data.CallRecord.ByNobody,
+                Current is { } ringing && !IAmTheCallerOf(ringing) ? "you didn't answer" : "they didn't answer"),
             HangupReason.Declined => (AetherNetNodeService.Host.Data.CallRecord.ByMe, "you declined"),
             HangupReason.NetworkFailure => (AetherNetNodeService.Host.Data.CallRecord.ByMe, "the call could not carry on from this phone"),
             _ => (AetherNetNodeService.Host.Data.CallRecord.ByMe, "you hung up"),
@@ -1475,7 +1476,7 @@ public sealed class CallService : IDisposable
             await Task.Delay(RingHereFor).ConfigureAwait(false);
             if (Current is not { State: CallState.Incoming } now || now.Id != session.Id) return;
             T($"{session.CallerUhid} rang for {RingHereFor.TotalSeconds:0} s and the call never connected — it is over here too");
-            _ending = (AetherNetNodeService.Host.Data.CallRecord.ByNobody, "nobody answered");
+            _ending = (AetherNetNodeService.Host.Data.CallRecord.ByNobody, "you didn't answer");
             await HangUpAsync(HangupReason.Timeout).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -1535,7 +1536,9 @@ public sealed class CallService : IDisposable
         {
             HangupReason.Declined => (AetherNetNodeService.Host.Data.CallRecord.ByThem, "they declined"),
             HangupReason.Busy => (AetherNetNodeService.Host.Data.CallRecord.ByThem, "they were on another call"),
-            HangupReason.Timeout => (AetherNetNodeService.Host.Data.CallRecord.ByNobody, "nobody answered"),
+            // Each phone in its own words: the one that rang out did not answer, and the one that rang was not answered.
+            HangupReason.Timeout => (AetherNetNodeService.Host.Data.CallRecord.ByNobody,
+                IAmTheCallerOf(session) ? "they didn't answer" : "you didn't answer"),
             HangupReason.NetworkFailure => (AetherNetNodeService.Host.Data.CallRecord.ByThem, "the call dropped on their side"),
             _ when session.ConnectedAt is null && !IAmTheCallerOf(session) => (AetherNetNodeService.Host.Data.CallRecord.ByThem, "they stopped calling before you answered"),
             _ => (AetherNetNodeService.Host.Data.CallRecord.ByThem, "they hung up"),

@@ -1,6 +1,10 @@
 @page "/lab/dtn"
 @using Aether.Shared.Services.Lab
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.DtnLabState> DtnLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@DtnLabSaid" Redraw="@StateHasChanged" />
+@if (DtnLabSaid.Value.Known)
+{
 
 @* Delay-tolerant store-and-forward, driven live. Leave a message for someone who is offline and it
    cannot be delivered — so it waits in the store. Run a delivery scan and the epidemic strategy hands
@@ -17,7 +21,7 @@
     </header>
 
     <section class="dtn-lanes">
-        @foreach (var n in _lab.View)
+        @foreach (var n in DtnLabSaid.Value.View)
         {
             <div class="dtn-node @(n.Online ? null : "off")">
                 <div class="dtn-node-top">
@@ -48,9 +52,9 @@
     <section class="dtn-compose">
         <input class="field-input" @bind="_message" @bind:event="oninput" placeholder="A message for Zanele…" />
         <div class="dtn-actions">
-            <button class="btn ink" @onclick="Leave" disabled="@(_busy || _lab.HasMessage || string.IsNullOrWhiteSpace(_message))">Leave the message</button>
-            <button class="btn ghost" @onclick="Replicate" disabled="@(_busy || !_lab.HasMessage || _lab.RecipientOnline)">Replicate via carrier</button>
-            <button class="btn ghost" @onclick="Return" disabled="@(_busy || _lab.RecipientOnline)">Zanele returns</button>
+            <button class="btn ink" @onclick="Leave" disabled="@(_busy || DtnLabSaid.Value.HasMessage || string.IsNullOrWhiteSpace(_message))">Leave the message</button>
+            <button class="btn ghost" @onclick="Replicate" disabled="@(_busy || !DtnLabSaid.Value.HasMessage || DtnLabSaid.Value.RecipientOnline)">Replicate via carrier</button>
+            <button class="btn ghost" @onclick="Return" disabled="@(_busy || DtnLabSaid.Value.RecipientOnline)">Zanele returns</button>
             <button class="btn ghost" @onclick="Expire" disabled="@_busy">Expiry sweep</button>
         </div>
     </section>
@@ -62,6 +66,8 @@
         }
     </section>
 </div>
+
+}
 
 @code {
     private DtnLabService _lab = null!;

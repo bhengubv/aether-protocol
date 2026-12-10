@@ -15,20 +15,14 @@ public sealed class GroupVideoLabService : global::System.IDisposable
         _menu.Told += OnTold;
     }
 
-    private Shown Now => _menu.Held<Shown>(global::AetherNetNodeService.Ipc.NodeOp.GetGroupVideo, global::AetherNetNodeService.Ipc.NodeOp.EventGroupVideo);
-    public bool CallOpen => Now.CallOpen;
-    public bool HasPending => Now.HasPending;
-    public string? NextInvitee => Now.NextInvitee;
-    public int SfuThreshold => Now.SfuThreshold;
-
     public async global::System.Threading.Tasks.Task AdmitNextAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.GroupVideoAdmitNext, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventGroupVideo);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.GroupVideoAdmitNext, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventGroupVideo);
     }
 
     public void ClearLog()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.GroupVideoClearLog, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventGroupVideo);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.GroupVideoClearLog, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventGroupVideo);
     }
 
     public void Dispose()
@@ -39,40 +33,40 @@ public sealed class GroupVideoLabService : global::System.IDisposable
 
     public global::Aether.Shared.Services.Lab.GroupVideoLabService.GroupView Group()
     {
-        var answer = _menu.Call<global::Aether.Shared.Services.Lab.GroupVideoLabService.GroupView>(global::AetherNetNodeService.Ipc.NodeOp.GroupVideoGroup, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventGroupVideo);
+        var answer = _menu.Call<global::Aether.Shared.Services.Lab.GroupVideoLabService.GroupView>(global::AetherNetNodeService.Ipc.NodeOp.GroupVideoGroup, null);
         return answer;
     }
 
     public async global::System.Threading.Tasks.Task HangupAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.GroupVideoHangup, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventGroupVideo);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.GroupVideoHangup, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventGroupVideo);
     }
 
     public global::Aether.Shared.Services.Lab.GroupVideoLabService.CallView? OneToOne()
     {
-        var answer = _menu.Call<global::Aether.Shared.Services.Lab.GroupVideoLabService.CallView?>(global::AetherNetNodeService.Ipc.NodeOp.GroupVideoOneToOne, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventGroupVideo);
+        var answer = _menu.Call<global::Aether.Shared.Services.Lab.GroupVideoLabService.CallView?>(global::AetherNetNodeService.Ipc.NodeOp.GroupVideoOneToOne, null);
         return answer;
     }
 
     public async global::System.Threading.Tasks.Task OpenCallAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.GroupVideoOpenCall, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventGroupVideo);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.GroupVideoOpenCall, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventGroupVideo);
     }
 
     public async global::System.Threading.Tasks.Task RingBobAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.GroupVideoRingBob, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventGroupVideo);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.GroupVideoRingBob, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventGroupVideo);
     }
 
     public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.GroupVideoLabService.LogLine> Snapshot()
     {
-        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.GroupVideoLabService.LogLine>>(global::AetherNetNodeService.Ipc.NodeOp.GroupVideoSnapshot, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventGroupVideo);
+        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.GroupVideoLabService.LogLine>>(global::AetherNetNodeService.Ipc.NodeOp.GroupVideoSnapshot, null);
         return answer;
     }
 
     public void Start()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.GroupVideoStart, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventGroupVideo);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.GroupVideoStart, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventGroupVideo);
     }
 
     public event global::System.Action? Changed;
@@ -83,15 +77,6 @@ public sealed class GroupVideoLabService : global::System.IDisposable
         {
             case global::AetherNetNodeService.Ipc.NodeOp.EventGroupVideo: Changed?.Invoke(); break;
         }
-    }
-
-    // What the service last said this holds.
-    private sealed class Shown
-    {
-        public bool CallOpen { get; init; }
-        public bool HasPending { get; init; }
-        public string? NextInvitee { get; init; }
-        public int SfuThreshold { get; init; }
     }
 
     public record CallView(string State, string VideoCodec, string AudioCodec, string Resolution, int Fps, int BitrateKbps);

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MIT
 
+using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 
 namespace Aether.Shared.Services;
@@ -86,7 +88,73 @@ public sealed class WebVideoIo : IVideoIo, IAsyncDisposable
     /// </remarks>
     private IJSRuntime? _js;
 
-    public WebVideoIo(IVideoBridge? bridge = null) => _bridge = bridge ?? new NoVideoBridge();
+    public WebVideoIo(IVideoBridge? bridge = null, ILogger<WebVideoIo>? log = null)
+    {
+        _bridge = bridge ?? new NoVideoBridge();
+        _log = log;
+    }
+
+    private readonly ILogger? _log;
+
+    // ── what the picture actually did ─────────────────────────────────────────
+
+    /// <summary>How often, while video runs here, what the pipeline did is written down.</summary>
+    private static readonly TimeSpan StatsEvery = TimeSpan.FromSeconds(10);
+
+    private Timer? _stats;
+
+    /// <summary>
+    /// Every ten seconds while video runs: the picture's size and bitrate, and how many frames were made, sent,
+    /// handed in and drawn. "Very low bitrate" was a person's word for what this now measures (2026-12-10); the
+    /// script counted all of it and nothing ever read it out.
+    /// </summary>
+    private void WatchStats()
+    {
+        if (_log is null) return;
+        lock (_fields)
+        {
+            if (_disposed || _stats is not null) return;
+            _stats = new Timer(_ => PostToPage(ReadStatsAsync), null, StatsEvery, StatsEvery);
+        }
+    }
+
+    private async Task ReadStatsAsync(IJSObjectReference module)
+    {
+        var read = await module.InvokeAsync<JsonElement>("stats").ConfigureAwait(false);
+        var line = DescribeStats(read);
+        if (line is null)
+        {
+            // Nothing running here any more: stop until video starts again.
+            lock (_fields) { _stats?.Dispose(); _stats = null; }
+            return;
+        }
+
+        _log?.LogInformation("video, last 10 s: {Stats}", line);
+    }
+
+    /// <summary>One line from what the script's stats() read out; null when no video runs here.</summary>
+    public static string? DescribeStats(JsonElement s)
+    {
+        static int N(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.TryGetInt32(out var n) ? n : 0;
+
+        var sending = s.TryGetProperty("session", out var session) && session.ValueKind == JsonValueKind.Object;
+        var peers = s.TryGetProperty("peers", out var p) && p.ValueKind == JsonValueKind.Array ? p.GetArrayLength() : 0;
+        if (!sending && peers == 0 && N(s, "played") == 0) return null;
+
+        var parts = new List<string>();
+        if (sending)
+        {
+            var size = session.TryGetProperty("size", out var z) ? z.GetString() : "?";
+            parts.Add($"sending {size} at {N(session, "bitrate") / 1000} kbps: {N(s, "encoded")} frames made, {N(s, "sentToNet")} sent, {N(s, "encodeSkipped") + N(s, "interopBusy")} skipped");
+        }
+
+        if (peers > 0 || N(s, "played") > 0)
+        {
+            parts.Add($"showing {peers}: {N(s, "played")} frames in, {N(s, "drawn")} drawn, {N(s, "awaitingKey")} waiting for a keyframe, {N(s, "decodeErrors")} decode errors");
+        }
+
+        return string.Join("; ", parts);
+    }
 
     /// <summary>Give the device the page it lives in. A new page replaces the old one.</summary>
     /// <param name="onPage">
@@ -340,6 +408,7 @@ public sealed class WebVideoIo : IVideoIo, IAsyncDisposable
         // for the decode to be accepted would only make the next one later. It still has to reach the
         // page on the page's own thread — this arrives on a radio thread.
         PostToPage(m => m.InvokeVoidAsync("play", from, encodedFrame).AsTask());
+        WatchStats();
     }
 
     /// <inheritdoc />
@@ -382,6 +451,7 @@ public sealed class WebVideoIo : IVideoIo, IAsyncDisposable
                 started = await m.InvokeAsync<bool>("start", cancellationToken, _self, _self, _front, bridge)
                     .ConfigureAwait(false)).ConfigureAwait(false);
 
+            if (started) WatchStats();
             return started;
         }
         catch (Exception)
@@ -464,7 +534,7 @@ public sealed class WebVideoIo : IVideoIo, IAsyncDisposable
     private volatile int _bitrateBps;
 
     /// <inheritdoc />
-    public int BitrateBps => CaptureStates.IsOn(_capture) ? (_bitrateBps > 0 ? _bitrateBps : 400_000) : 0;
+    public int BitrateBps => CaptureStates.IsOn(_capture) ? (_bitrateBps > 0 ? _bitrateBps : MediaBitrate.VideoStartBps) : 0;
 
     /// <inheritdoc />
     /// <remarks>
@@ -566,6 +636,8 @@ public sealed class WebVideoIo : IVideoIo, IAsyncDisposable
             _disposed = true;
             module = _module;
             _module = null;
+            _stats?.Dispose();
+            _stats = null;
         }
 
         if (module is not null)

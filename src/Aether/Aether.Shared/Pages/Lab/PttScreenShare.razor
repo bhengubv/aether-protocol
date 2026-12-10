@@ -1,6 +1,10 @@
 @page "/lab/ptt-screenshare"
 @using Aether.Shared.Services.Lab
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.PttScreenShareLabState> PttScreenShareLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@PttScreenShareLabSaid" Redraw="@StateHasChanged" />
+@if (PttScreenShareLabSaid.Value.Known)
+{
 
 @* Two kinds of media, one header. Alice pushes to talk and shares her screen to Bob; both the audio
    frames and the screen frames go out over the real VoicePttService and ScreenShareService, and both
@@ -98,6 +102,8 @@
     </section>
 </div>
 
+}
+
 @code {
     private readonly PttScreenShareLabService Lab = new();
     private IReadOnlyList<PttScreenShareLabService.NodeView> _nodes = Array.Empty<PttScreenShareLabService.NodeView>();
@@ -117,7 +123,7 @@
     {
         _nodes = Lab.Nodes();
         _log = Lab.Snapshot();
-        _hdr = Lab.LastHeader;
+        _hdr = PttScreenShareLabSaid.Value.LastHeader;
     }
 
     private void Run(Action act) => act();

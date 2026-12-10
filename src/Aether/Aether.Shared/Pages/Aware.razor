@@ -6,6 +6,10 @@
 @implements IDisposable
 @inject AwareService Listening
 @inject IServiceProvider Services
+@inject Fluxor.IState<global::Aether.Shared.State.Said.AwareState> AwareSaid
+<Aether.Shared.State.Said.RedrawOn State="@AwareSaid" Redraw="@StateHasChanged" />
+@if (AwareSaid.Value.Known)
+{
 
 <PageTitle>Aether — Aware</PageTitle>
 
@@ -17,7 +21,7 @@
     </p>
 
     @* The part worth interrupting somebody for. A tracker in a bag follows; a fridge does not. *@
-    @if (Listening.MovingWithYou is { Count: > 0 } following)
+    @if (AwareSaid.Value.MovingWithYou is { Count: > 0 } following)
     {
         <section class="group">
             <div class="glabel">Moving with you</div>
@@ -136,11 +140,13 @@
     .aware-gone { opacity: 0.6; }
 </style>
 
+}
+
 @code {
     private IAetherNetServiceSettings? _serviceSettings;
     private bool _settingsFailed;
 
-    private AwareReport Report => Listening.Report;
+    private AwareReport Report => AwareSaid.Value.Report;
 
     /// <summary>What is here now, with anything that follows the person shown above instead.</summary>
     private IReadOnlyList<AwareThing> Here

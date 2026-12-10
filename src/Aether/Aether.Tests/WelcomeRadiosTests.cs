@@ -84,6 +84,7 @@ public sealed class WelcomeRadiosTests : IDisposable
     /// <summary>The welcome, walked to its radios: past the hello, the AetherTag and the AetherNet switch.</summary>
     private IRenderedComponent<Welcome> AtTheRadios()
     {
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Welcome>();
         foreach (var next in new[] { "Your name on Aether", "Switch on AetherNet?", "Switch on your radios" })
         {

@@ -118,17 +118,37 @@ public sealed class CallEndsForBothTests
     }
 
     [Fact]
-    public async Task A_call_nobody_answered_is_written_as_nobody_answered()
+    public async Task A_call_nobody_answered_is_written_in_each_phones_own_words()
     {
         var p = new Pair();
         p.B.Calls.RingHereFor = TimeSpan.FromMilliseconds(300);
         await p.A.Calls.CallAsync(p.B.Tag);
         await WaitUntil(() => p.B.Calls.Current is null, TimeSpan.FromSeconds(5));
 
+        // The phone that rang: its person did not pick up. "Nobody answered" said that about nobody in particular.
         var rang = Assert.Single(p.B.Store.GetCalls());
         Assert.True(rang.Missed);
         Assert.Equal(AetherNetNodeService.Host.Data.CallRecord.ByNobody, rang.EndedBy);
-        Assert.Equal("nobody answered", rang.Why);
+        Assert.Equal("you didn't answer", rang.Why);
+    }
+
+    [Fact]
+    public async Task A_declined_call_is_declined_on_both_phones_and_missed_on_neither()
+    {
+        var p = new Pair();
+        await p.A.Calls.CallAsync(p.B.Tag);
+        await WaitUntil(() => p.B.Calls.Current is { State: CallState.Incoming }, TimeSpan.FromSeconds(5));
+        await p.B.Calls.DeclineAsync();
+        await WaitUntil(() => p.A.Calls.Current is null && p.A.Store.GetCalls().Count == 1, TimeSpan.FromSeconds(5));
+
+        var declined = Assert.Single(p.B.Store.GetCalls());
+        Assert.True(declined.Declined);
+        Assert.False(declined.Missed, "a call this phone turned down was seen; it is not missed");
+        Assert.Equal(0, p.B.Store.CountMissed());
+
+        var turnedDown = Assert.Single(p.A.Store.GetCalls());
+        Assert.True(turnedDown.Declined);
+        Assert.Equal("they declined", turnedDown.Why);
     }
 
     [Fact]

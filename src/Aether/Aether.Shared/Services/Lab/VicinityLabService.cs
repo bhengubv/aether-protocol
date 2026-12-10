@@ -13,22 +13,12 @@ public sealed class VicinityLabService : global::System.IDisposable
         _menu = global::Aether.Shared.Cache.ServiceMenu.Now;
         _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.NewVicinityLab, null);
         _menu.Told += OnTold;
+        _menu.AskAfresh(global::AetherNetNodeService.Ipc.NodeOp.EventVicinityLab);
     }
-
-    private Shown Now => _menu.Held<Shown>(global::AetherNetNodeService.Ipc.NodeOp.GetVicinityLab, global::AetherNetNodeService.Ipc.NodeOp.EventVicinityLab);
-    public global::AetherNet.Market.Models.PoVScore DefenceScore => Now.DefenceScore;
-    public string DefenceSubjectPetname => Now.DefenceSubjectPetname;
-    public bool HasLastToken => Now.HasLastToken;
-    public global::AetherNet.Market.Models.PoVToken? LastAcceptedOnMesh => Now.LastAcceptedOnMesh;
-    public global::AetherNet.Market.Models.PoVScore MeshScore => Now.MeshScore;
-    public bool? PristineVerify => Now.PristineVerify;
-    public string SubjectUhid => Now.SubjectUhid;
-    public bool? TamperedVerify => Now.TamperedVerify;
-    public int WitnessesRemaining => Now.WitnessesRemaining;
 
     public async global::System.Threading.Tasks.Task AddVouchAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.VicinityLabAddVouch, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventVicinityLab);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.VicinityLabAddVouch, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventVicinityLab);
     }
 
     public void Dispose()
@@ -39,28 +29,28 @@ public sealed class VicinityLabService : global::System.IDisposable
 
     public async global::System.Threading.Tasks.Task ReportDefectionAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.VicinityLabReportDefection, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventVicinityLab);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.VicinityLabReportDefection, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventVicinityLab);
     }
 
     public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.VicinityLabService.LogLine> Snapshot()
     {
-        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.VicinityLabService.LogLine>>(global::AetherNetNodeService.Ipc.NodeOp.VicinityLabSnapshot, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventVicinityLab);
+        var answer = _menu.Call<global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.VicinityLabService.LogLine>>(global::AetherNetNodeService.Ipc.NodeOp.VicinityLabSnapshot, null);
         return answer;
     }
 
     public void Start()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.VicinityLabStart, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventVicinityLab);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.VicinityLabStart, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventVicinityLab);
     }
 
     public async global::System.Threading.Tasks.Task TamperAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.VicinityLabTamper, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventVicinityLab);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.VicinityLabTamper, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventVicinityLab);
     }
 
     public async global::System.Threading.Tasks.Task VouchOverMeshAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.VicinityLabVouchOverMesh, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventVicinityLab);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.VicinityLabVouchOverMesh, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventVicinityLab);
     }
 
     public event global::System.Action? Changed;
@@ -71,20 +61,6 @@ public sealed class VicinityLabService : global::System.IDisposable
         {
             case global::AetherNetNodeService.Ipc.NodeOp.EventVicinityLab: Changed?.Invoke(); break;
         }
-    }
-
-    // What the service last said this holds.
-    private sealed class Shown
-    {
-        public global::AetherNet.Market.Models.PoVScore DefenceScore { get; init; } = default!;
-        public string DefenceSubjectPetname { get; init; } = default!;
-        public bool HasLastToken { get; init; }
-        public global::AetherNet.Market.Models.PoVToken? LastAcceptedOnMesh { get; init; }
-        public global::AetherNet.Market.Models.PoVScore MeshScore { get; init; } = default!;
-        public bool? PristineVerify { get; init; }
-        public string SubjectUhid { get; init; } = default!;
-        public bool? TamperedVerify { get; init; }
-        public int WitnessesRemaining { get; init; }
     }
 
     public record LogLine(string Text, bool Emphasis);

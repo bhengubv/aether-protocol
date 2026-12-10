@@ -3,9 +3,14 @@
 @using Aether.Shared.Services
 @implements IDisposable
 @inject ContactService Contacts
-@inject IIdentityService Me
 @inject IRadioMesh Radio
 @inject NavigationManager Nav
+@inject Fluxor.IState<global::Aether.Shared.State.Said.ContactState> ContactSaid
+@inject Fluxor.IState<global::Aether.Shared.State.Said.IdentityState> IdentitySaid
+@inject Fluxor.IState<global::Aether.Shared.State.Said.RadioMeshState> RadioMeshSaid
+<Aether.Shared.State.Said.RedrawOn State="@ContactSaid" Redraw="@StateHasChanged" />
+<Aether.Shared.State.Said.RedrawOn State="@IdentitySaid" Redraw="@StateHasChanged" />
+<Aether.Shared.State.Said.RedrawOn State="@RadioMeshSaid" Redraw="@StateHasChanged" />
 
 <PageTitle>Aether — people</PageTitle>
 
@@ -22,7 +27,7 @@
 <div class="nearby">
     <div class="mine">
         <span class="mine-label">You are</span>
-        <span class="mine-tag">@Me.AetherTag</span>
+        <span class="mine-tag">@IdentitySaid.Value.AetherTag</span>
         <span class="mine-say">Read it out, or show them the code — that is how somebody adds you.</span>
     </div>
 
@@ -61,13 +66,13 @@
     {
         Contacts.Changed += OnChanged;
         Radio.Changed += OnChanged;
-        _people = Contacts.Contacts;
+        _people = ContactSaid.Value.Contacts;
     }
 
-    private void OnChanged() => _ = InvokeAsync(() => { _people = Contacts.Contacts; StateHasChanged(); });
+    private void OnChanged() => _ = InvokeAsync(() => { _people = ContactSaid.Value.Contacts; StateHasChanged(); });
 
     /// <summary>Whether this person can hear us at this moment, over any radio at all.</summary>
-    private bool Here(ContactRecord c) => Radio.IsLinked && Radio.PeerTag == c.Tag;
+    private bool Here(ContactRecord c) => RadioMeshSaid.Value.IsLinked && RadioMeshSaid.Value.PeerTag == c.Tag;
 
     /// <summary>
     /// Where this person stands, in the words somebody would use.

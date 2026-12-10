@@ -1,0 +1,45 @@
+@typeparam TState where TState : class
+@implements IDisposable
+@inject Fluxor.IDispatcher Dispatcher
+
+@*  Redraws the page it sits in whenever one of the app's states changes.
+
+    A page holds this, drawn once, for each state it reads: the state's own change is what redraws it, not a class's
+    event that may come before the state has the new word, or not at all. A state nothing has said yet is asked for
+    here, so a page opened before the service's first answer draws the answer when it comes rather than defaults.  *@
+
+@code {
+    /// <summary>The state to watch.</summary>
+    [Parameter, EditorRequired] public Fluxor.IState<TState> State { get; set; } = default!;
+
+    /// <summary>Redraws the page.</summary>
+    [Parameter, EditorRequired] public Action Redraw { get; set; } = default!;
+
+    private Fluxor.IState<TState>? _watching;
+    private bool _asked;
+
+    protected override void OnParametersSet()
+    {
+        if (!ReferenceEquals(_watching, State))
+        {
+            if (_watching is not null) _watching.StateChanged -= OnChanged;
+            _watching = State;
+            _watching.StateChanged += OnChanged;
+        }
+
+        // A Lab's is asked for by the one its page makes, which must exist first; everything else can be asked now.
+        if (!_asked && State.Value is ISaid { Known: false }
+            && SaidRegistry.ByState.TryGetValue(typeof(TState), out var entry) && entry.AskOnConnect)
+        {
+            _asked = true;
+            Dispatcher.Dispatch(new AskSaidAction(entry.Changed));
+        }
+    }
+
+    private void OnChanged(object? sender, EventArgs e) => _ = InvokeAsync(Redraw);
+
+    public void Dispose()
+    {
+        if (_watching is not null) _watching.StateChanged -= OnChanged;
+    }
+}

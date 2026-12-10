@@ -1,6 +1,10 @@
 @page "/lab/map"
 @using Aether.Shared.Services.Lab
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.MapLabState> MapLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@MapLabSaid" Redraw="@StateHasChanged" />
+@if (MapLabSaid.Value.Known)
+{
 
 @* An offline neighbourhood map with no server in it. Two people hold the same storefront; the lab cuts
    the link, lets each edit while the other can't be reached, then heals the partition and merges. The
@@ -19,8 +23,8 @@
 
     <section class="mp-section">
         <div class="mp-eyebrow">Partition &amp; converge</div>
-        <div class="mp-status @(_lab.Merged ? "merged" : "split")">
-            @if (_lab.Merged)
+        <div class="mp-status @(MapLabSaid.Value.Merged ? "merged" : "split")">
+            @if (MapLabSaid.Value.Merged)
             {
                 <span>Synced — both replicas are identical.</span>
             }
@@ -34,7 +38,7 @@
             @foreach (var rep in new[] { (Name: "Thabo", Thabo: true), (Name: "Lerato", Thabo: false) })
             {
                 var v = _lab.Replica(rep.Thabo);
-                <div class="mp-rep @(rep.Thabo ? "a" : "b") @(_lab.Merged ? "merged" : null)">
+                <div class="mp-rep @(rep.Thabo ? "a" : "b") @(MapLabSaid.Value.Merged ? "merged" : null)">
                     <div class="mp-rep-top">
                         <span class="mp-rep-dot"></span>
                         <span class="mp-rep-name">@rep.Name</span>
@@ -61,20 +65,20 @@
             }
         </div>
 
-        @if (_lab.HoursConflict is { } hc)
+        @if (MapLabSaid.Value.HoursConflict is { } hc)
         {
             <div class="mp-clash">
                 <div class="mp-clash-title">Same field, two edits — “hours”</div>
                 <div class="mp-clash-rows">
-                    <div class="mp-clash-row @(!hc.WinnerIsLerato && _lab.Merged ? "win" : null)">
+                    <div class="mp-clash-row @(!hc.WinnerIsLerato && MapLabSaid.Value.Merged ? "win" : null)">
                         <span class="mp-clash-who">Thabo</span><span class="mp-clash-val">@hc.ValueT</span><span class="mp-clash-clk">@ShortClock(hc.ClockT)</span>
                     </div>
-                    <div class="mp-clash-row @(hc.WinnerIsLerato && _lab.Merged ? "win" : null)">
+                    <div class="mp-clash-row @(hc.WinnerIsLerato && MapLabSaid.Value.Merged ? "win" : null)">
                         <span class="mp-clash-who">Lerato</span><span class="mp-clash-val">@hc.ValueL</span><span class="mp-clash-clk">@ShortClock(hc.ClockL)</span>
                     </div>
                 </div>
                 <div class="mp-clash-note">
-                    @(_lab.Merged
+                    @(MapLabSaid.Value.Merged
                         ? $"Resolved to the higher HLC — {(hc.WinnerIsLerato ? "Lerato" : "Thabo")} wins, deterministically, on both devices."
                         : "Both still hold their own value. On merge the higher Hybrid Logical Clock wins.")
                 </div>
@@ -82,9 +86,9 @@
         }
 
         <div class="mp-controls">
-            <button class="btn ink" disabled="@(_lab.ThaboEdited || _lab.Merged)" @onclick="() => _lab.EditAsThabo()">Thabo edits (offline)</button>
-            <button class="btn ink" disabled="@(_lab.LeratoEdited || _lab.Merged)" @onclick="() => _lab.EditAsLerato()">Lerato edits (offline)</button>
-            <button class="btn" disabled="@(_lab.Merged || (!_lab.ThaboEdited && !_lab.LeratoEdited))" @onclick="() => _lab.Merge()">Sync &amp; merge</button>
+            <button class="btn ink" disabled="@(MapLabSaid.Value.ThaboEdited || MapLabSaid.Value.Merged)" @onclick="() => _lab.EditAsThabo()">Thabo edits (offline)</button>
+            <button class="btn ink" disabled="@(MapLabSaid.Value.LeratoEdited || MapLabSaid.Value.Merged)" @onclick="() => _lab.EditAsLerato()">Lerato edits (offline)</button>
+            <button class="btn" disabled="@(MapLabSaid.Value.Merged || (!MapLabSaid.Value.ThaboEdited && !MapLabSaid.Value.LeratoEdited))" @onclick="() => _lab.Merge()">Sync &amp; merge</button>
             <button class="btn ghost" @onclick="ResetAll">Reset</button>
         </div>
     </section>
@@ -95,7 +99,7 @@
             <div class="mp-auth-card">
                 <div class="mp-auth-mode">Owner-authoritative</div>
                 <div class="mp-auth-what">Kopano Spaza · storefront</div>
-                <div class="mp-auth-key">owner key <span class="mp-mono">@_lab.OwnerKeyShort…</span></div>
+                <div class="mp-auth-key">owner key <span class="mp-mono">@MapLabSaid.Value.OwnerKeyShort…</span></div>
                 <p class="mp-auth-note">The owner key is part of the feature's genesis identity. A replica that claims a different owner can't be merged in — the join refuses it before any field changes.</p>
                 <button class="btn ghost" @onclick="Impostor">Impostor tries to merge</button>
                 @if (_impostorTried)
@@ -108,7 +112,7 @@
             <div class="mp-auth-card">
                 <div class="mp-auth-mode">Observed-consensus</div>
                 <div class="mp-auth-what">Kerb ramp · sidewalk feature</div>
-                @{ var ob = _lab.Observed; }
+                @{ var ob = MapLabSaid.Value.Observed; }
                 <div class="mp-obs-row">
                     <span class="mp-obs-field">ramp present</span>
                     <span class="mp-badge @(ob.Confirmed ? "on" : null)">@(ob.Confirmed ? "confirmed" : $"{ob.Witnesses}/{ob.Threshold}")</span>
@@ -152,12 +156,14 @@
     </section>
 
     <section class="mp-log">
-        @foreach (var line in _lab.Log)
+        @foreach (var line in MapLabSaid.Value.Log)
         {
             <div class="mp-line">@line</div>
         }
     </section>
 </div>
+
+}
 
 @code {
     private MapLabService _lab = default!;

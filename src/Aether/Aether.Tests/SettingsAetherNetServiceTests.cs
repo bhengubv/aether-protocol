@@ -95,6 +95,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
         _ctx.Services.AddSingleton<IAetherNetServiceSettings>(_settings);
         _node.Link = Holding(Nearby(true), Notifications(false));
 
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Settings>();
 
         var nearby = Row(cut, "Nearby devices");
@@ -141,6 +142,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
         _ctx.Services.AddSingleton<IAetherNetServiceSettings>(_settings);
         _node.Link = Holding(Nearby(true), Notifications(true));
 
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Settings>();
 
         Assert.StartsWith("allowed", Row(cut, "Notifications").QuerySelector(".about-s")!.TextContent);
@@ -154,6 +156,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
     {
         _ctx.Services.AddSingleton<IAetherNetServiceSettings>(_settings);
         _node.Link = Holding(Nearby(false));
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Settings>();
         Assert.StartsWith("not allowed", Row(cut, "Nearby devices").QuerySelector(".about-s")!.TextContent);
 
@@ -180,6 +183,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
     {
         _node.Link = Holding(Nearby(false));
 
+        _ctx.StartStore();
         var markup = _ctx.RenderComponent<Settings>().Markup;
 
         Assert.DoesNotContain("Nearby devices", markup);
@@ -194,6 +198,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
         _settings.Opens = false;
         _ctx.Services.AddSingleton<IAetherNetServiceSettings>(_settings);
         _node.Link = Holding(Nearby(false));
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Settings>();
 
         Row(cut, "Nearby devices").Click();
@@ -218,6 +223,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
     {
         _ctx.Services.AddSingleton<IAetherNetServiceSettings>(_settings);
         _node.Link = Holding(Nearby(true), Battery(false), AppLaunch());
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Settings>();
 
         Row(cut, "Battery").Click();
@@ -266,6 +272,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
         _ctx.Services.AddSingleton<IAetherNetServiceSettings>(_settings);
         _node.Link = new NodeLinkStatus(false, null, [Waiting("Wi-Fi Direct"), new RadioStatus("Wi-Fi", true, false, 0)]);
 
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Settings>();
 
         var line = cut.FindAll("button.about").Single(b => b.TextContent.Contains(Line));
@@ -281,6 +288,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
         _ctx.Services.AddSingleton<IAetherNetServiceSettings>(_settings);
         _node.Link = new NodeLinkStatus(false, null, [new RadioStatus("Wi-Fi", true, false, 0)]);
 
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Settings>();
 
         Assert.DoesNotContain(Line, cut.Markup);
@@ -312,6 +320,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
     {
         _ctx.Services.AddSingleton<IAetherNetServiceSettings>(_settings);
         _node.Link = Holding(Nearby(true));
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Settings>();
 
         Switch(cut).Click();
@@ -327,6 +336,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
         _ctx.Services.AddSingleton<IAetherNetServiceSettings>(_settings);
         _node.Link = Holding(Nearby(true));
         _node.Refuses = true;
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Settings>();
 
         Switch(cut).Click();
@@ -341,6 +351,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
     public void Without_AetherNetService_the_switch_is_this_apps_own_and_asks_for_a_reopen()
     {
         _node.Link = Holding(Nearby(true));
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Settings>();
 
         Switch(cut).Click();
@@ -361,6 +372,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
         _ctx.Services.AddSingleton<IAetherNetServiceSettings>(_settings);
         _node.Link = Radios(new RadioStatus("BLE", true, false, 0), new RadioStatus("Wi-Fi Direct", true, false, 0) { On = false });
 
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Settings>();
 
         var bluetooth = Row(cut, "Bluetooth");
@@ -382,6 +394,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
     {
         _ctx.Services.AddSingleton<IAetherNetServiceSettings>(_settings);
         _node.Link = Radios(new RadioStatus("BLE", true, false, 0));
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Settings>();
 
         Row(cut, "Bluetooth").Click();
@@ -396,6 +409,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
         _ctx.Services.AddSingleton<IAetherNetServiceSettings>(_settings);
         _node.Link = Radios(new RadioStatus("BLE", true, false, 0), new RadioStatus("Internet", true, false, 0)) with { NearbyOn = false };
 
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Settings>();
 
         Assert.StartsWith("Off while AetherNet is off.", Row(cut, "Bluetooth").QuerySelector(".about-s")!.TextContent);
@@ -408,6 +422,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
         _ctx.Services.AddSingleton<IAetherNetServiceSettings>(_settings);
         _node.Link = Radios(new RadioStatus("BLE", true, false, 0));
         _node.Refuses = true;
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Settings>();
 
         Row(cut, "Bluetooth").Click();
@@ -432,6 +447,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
     {
         _ctx.Services.AddSingleton<IAetherNetServiceSettings>(_settings);
         _node.Link = Radios(AtThePhone("BLE", "Bluetooth is switched off"));
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Settings>();
 
         Assert.StartsWith("On, but Bluetooth is switched off.", Row(cut, "Bluetooth").QuerySelector(".about-s")!.TextContent);
@@ -450,6 +466,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
         _ctx.Services.AddSingleton<IAetherNetServiceSettings>(_settings);
         _ctx.Services.AddSingleton<IPhoneSettings>(phone);
         _node.Link = Radios(AtThePhone("BLE", "Bluetooth is switched off"), AtThePhone("NFC", "NFC is switched off"));
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Settings>();
 
         Under(cut, "Bluetooth")!.Click();
@@ -471,6 +488,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
             AtThePhone("NFC", "NFC is switched off") with { On = false },
             AtThePhone("Internet", "nobody in your Circle is offering to relay yet"),
             new RadioStatus("Wi-Fi Direct", true, false, 0));
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Settings>();
 
         Assert.Null(Under(cut, "Bluetooth"));
@@ -491,6 +509,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
         _ctx.Services.AddSingleton<IAetherNetServiceSettings>(_settings);
         _ctx.Services.AddSingleton<IPhoneSettings>(phone);
         _node.Link = Radios(AtThePhone("BLE", "Bluetooth is switched off"));
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Settings>();
         Under(cut, "Bluetooth")!.Click();
 
@@ -538,6 +557,7 @@ public sealed class SettingsAetherNetServiceTests : IDisposable
         _ctx.Services.AddSingleton<IAetherNetServiceSettings>(new ComputerSettings());
         _node.Link = Radios(new RadioStatus("Wi-Fi", true, false, 0)) with { NearbyOn = false };
 
+        _ctx.StartStore();
         var cut = _ctx.RenderComponent<Settings>();
 
         Assert.Contains("internet only, for every app on this computer", Switch(cut).TextContent);

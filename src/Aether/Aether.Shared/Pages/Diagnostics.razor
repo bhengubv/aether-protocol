@@ -1,14 +1,19 @@
 @page "/diag"
 @using Aether.Shared.Services
 @using Aether.Shared.Services.Lab
-@inject IIdentityService Me
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.IdentityState> IdentitySaid
+@inject Fluxor.IState<global::Aether.Shared.State.Said.DiagnosticsLabState> DiagnosticsLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@IdentitySaid" Redraw="@StateHasChanged" />
+<Aether.Shared.State.Said.RedrawOn State="@DiagnosticsLabSaid" Redraw="@StateHasChanged" />
+@if (DiagnosticsLabSaid.Value.Known)
+{
 
 @* A developer diagnostics surface for exercising protocol primitives across two real devices. Not a
    shipping feature — it is driven over the devtools bridge to test the two-node primitives with each
    phone's real keystore identity. *@
 <div style="padding:16px; font-family:var(--mono, monospace); color:var(--ink); display:flex; flex-direction:column; gap:14px;">
-    <div>My tag: <b id="mytag">@Me.AetherTag</b></div>
+    <div>My tag: <b id="mytag">@IdentitySaid.Value.AetherTag</b></div>
 
     <fieldset>
         <legend>Rendezvous (D1) — both phones derive the same point</legend>
@@ -32,20 +37,22 @@
     </fieldset>
 </div>
 
+}
+
 @code {
     // The diagnostics run in AetherNetService, with this phone's real identity; this page shows them and passes on
     // what the person does.
     private DiagnosticsLabService _lab = null!;
 
-    private string _peerTag { get => _lab.PeerTag; set => _lab.PeerTag = value; }
-    private string _rv => _lab.Rv;
-    private string _iStart => _lab.IStart;
-    private string _challengeOut => _lab.ChallengeOut;
-    private string _challengeIn { get => _lab.ChallengeIn; set => _lab.ChallengeIn = value; }
-    private string _proofOut => _lab.ProofOut;
-    private string _proofIn { get => _lab.ProofIn; set => _lab.ProofIn = value; }
-    private string _expectTag { get => _lab.ExpectTag; set => _lab.ExpectTag = value; }
-    private string _verifyOut => _lab.VerifyOut;
+    private string _peerTag { get => DiagnosticsLabSaid.Value.PeerTag; set => _lab.PeerTag = value; }
+    private string _rv => DiagnosticsLabSaid.Value.Rv;
+    private string _iStart => DiagnosticsLabSaid.Value.IStart;
+    private string _challengeOut => DiagnosticsLabSaid.Value.ChallengeOut;
+    private string _challengeIn { get => DiagnosticsLabSaid.Value.ChallengeIn; set => _lab.ChallengeIn = value; }
+    private string _proofOut => DiagnosticsLabSaid.Value.ProofOut;
+    private string _proofIn { get => DiagnosticsLabSaid.Value.ProofIn; set => _lab.ProofIn = value; }
+    private string _expectTag { get => DiagnosticsLabSaid.Value.ExpectTag; set => _lab.ExpectTag = value; }
+    private string _verifyOut => DiagnosticsLabSaid.Value.VerifyOut;
 
     protected override void OnInitialized()
     {

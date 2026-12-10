@@ -33,6 +33,7 @@ public sealed class CallsStateTests : IDisposable
     {
         _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         _ctx.Services.AddSingleton<IServiceCall>(_line);
+        _ctx.Services.AddSingleton<Aether.Shared.Cache.ServiceMenu>();
         _ctx.Services.AddSingleton(typeof(ILogger<>), typeof(NullLogger<>));
         _ctx.Services.AddFluxor(options => options.ScanAssemblies(typeof(CallsState).Assembly));
         _ctx.Services.GetRequiredService<IStore>().InitializeAsync().GetAwaiter().GetResult();
@@ -66,7 +67,7 @@ public sealed class CallsStateTests : IDisposable
 
         overlay.Find("button.answer").Click();
 
-        overlay.WaitForAssertion(() => Assert.Equal([NodeOp.CallAnswer, NodeOp.GetCall], _line.AskedSince(NodeOp.CallAnswer)));
+        overlay.WaitForAssertion(() => Assert.Equal([NodeOp.CallAnswer, NodeOp.GetCall], CallOps(_line.AskedSince(NodeOp.CallAnswer))));
     }
 
     [Fact]
@@ -81,7 +82,7 @@ public sealed class CallsStateTests : IDisposable
         Thread.Sleep(TimeSpan.FromSeconds(1));
         overlay.FindAll("button").Single(b => b.TextContent.Trim() == "Hang up").Click();
 
-        overlay.WaitForAssertion(() => Assert.Equal([NodeOp.CallHangUp, NodeOp.GetCall], _line.AskedSince(NodeOp.CallHangUp)));
+        overlay.WaitForAssertion(() => Assert.Equal([NodeOp.CallHangUp, NodeOp.GetCall], CallOps(_line.AskedSince(NodeOp.CallHangUp))));
     }
 
     [Fact]
@@ -119,6 +120,11 @@ public sealed class CallsStateTests : IDisposable
         """{"peerTag":"ASQWA-N74C7","canSendVideo":true,"current":{"id":"11111111-1111-1111-1111-111111111111","callerUhid":"ASQWA-N74C7","calleeUhid":"JRQZ1-J0XF0","state":3,"codec":"opus","sampleRateHz":16000,"frameDurationMs":20,"createdAt":"2026-12-10T13:31:16Z","connectedAt":"2026-12-10T13:31:20Z"}}""");
 
     private static byte[] Said(string json) => System.Text.Encoding.UTF8.GetBytes(json);
+
+    // What was asked about the call itself: each change to a call also has the record of calls read again, for the
+    // Calls list and the missed badge, and those reads are not the call's.
+    private static NodeOp[] CallOps(IEnumerable<NodeOp> asked)
+        => asked.Where(op => op is not (NodeOp.StoreGetCalls or NodeOp.StoreCountMissed)).ToArray();
 
     /// <summary>AetherNetService's line, as a test holds it: what was asked, what it holds, and its pushes on demand.</summary>
     private sealed class FakeLine : IServiceCall

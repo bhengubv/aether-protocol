@@ -20,17 +20,28 @@
 //
 // What is left is genuinely ours: encode, decode, and handing bytes to the mesh.
 
-const CODEC = 'avc1.42E01E';   // H.264 Baseline 3.0 — probed as supported on every head we ship to
-
-// 640x360 at 400 kbps, 20fps.
+// The picture: 1280x720 where this phone's encoder takes it, 640x360 where it does not.
 //
-// Not picked. 400 kbps is the WebRTC reference figure for H.264 webcam at this size, and this link is
-// the constraint: Wi-Fi Direct measured about 2.5 Mbps TOTAL, carrying both directions plus the voice
-// they share it with. The native path asked for 1280x720 at a nominal 800 kbps and measured 2.6 Mbps
-// in each direction — four times what the radio could carry, which is what every symptom downstream
-// was really about.
-const WIDTH = 640;
-const HEIGHT = 360;
+// It was 640x360 everywhere, sized for Wi-Fi Direct, which measured about 2.5 Mbps TOTAL for both
+// directions and the voice. Two phones on the same Wi-Fi network, or on Wi-Fi Aware, have many times
+// that, and were still sent a picture their screens blew up threefold, at 400 kbps: blocky, "very low
+// bitrate" (PixieDust and AngelDust, 2026-12-10). The size now follows what the encoder can do, and the
+// bitrate follows the link: it starts at BITRATE, climbs while the link is comfortable and falls fast
+// when it is not (MediaBitrate), so Wi-Fi Direct still gets what it can carry.
+//
+// 720p needs H.264 level 3.1; Baseline 3.0 stops at 720x576, so a 720p encoder asked for 3.0 says no
+// and the call would have stayed at 360p without a word.
+const SIZES = [
+    { width: 1280, height: 720, codec: 'avc1.42E01F' },   // H.264 Baseline 3.1
+    { width: 640, height: 360, codec: 'avc1.42E01E' },    // H.264 Baseline 3.0 — every head we ship to
+];
+
+// What this phone's encoder takes, once asked (sizeFor); the smallest until then.
+let SIZE = SIZES[SIZES.length - 1];
+let sizeAsked = false;
+
+// A decoder told the highest level any phone sends decodes the lower ones too.
+const DECODE_CODEC = 'avc1.42E01F';
 // Fifteen frames a second.
 //
 // It was eight, and before that twenty. Eight was chosen against the JavaScript bridge: every frame
@@ -41,10 +52,10 @@ const HEIGHT = 360;
 // on loopback, which carries binary, has nothing else on it and no dispatcher in front of it. So the
 // number that was chosen for the bridge is no longer the number that matters.
 const FPS = 15;
-const BITRATE = 400000;
 
-// A keyframe a second. More often than a recording would use, because a receiver that joins late —
-// the camera went on mid-call, a frame was lost — can draw nothing until the next one arrives.
+// Where the bitrate starts; MediaBitrate takes it up to its ceiling while the link is comfortable.
+const BITRATE = 600000;
+
 /// What to capture at while this device is ALSO decoding somebody.
 ///
 /// Ten, and this is now about the silicon rather than about any bridge.
@@ -66,13 +77,17 @@ const BITRATE = 400000;
 /// less: five frames a second while both cameras are on, eight when only this one is.
 const FPS_BOTH_WAYS = 10;
 
-const KEYFRAME_EVERY_MS = 1000;
+// A keyframe every two seconds. More often than a recording would use, because a receiver that joins
+// late — the camera went on mid-call, a frame was lost — can draw nothing until the next one arrives.
+// It was every second, and at 400 kbps a keyframe a second spent much of the budget on pictures that
+// carry no motion, which is what made the rest of every second blocky.
+const KEYFRAME_EVERY_MS = 2000;
 
 /// How long a recovering decoder waits for a keyframe before giving up on finding one.
 ///
 /// Three keyframe intervals. Long enough that a genuine gap is ridden out, short enough that a
 /// decoder which is never going to recognise one does not sit black indefinitely.
-const KeyframePatience = 3000;
+const KeyframePatience = 3 * KEYFRAME_EVERY_MS;
 
 // Everything belonging to one running camera. Torn down as a unit.
 let session = null;
@@ -176,13 +191,8 @@ export async function capabilities() {
     };
 
     if (caps.webCodecs) {
-        try {
-            const probe = await VideoEncoder.isConfigSupported({
-                codec: CODEC, width: WIDTH, height: HEIGHT,
-                bitrate: BITRATE, framerate: FPS, avc: { format: 'annexb' },
-            });
-            caps.codec = !!probe.supported;
-        } catch (e) { caps.codec = false; }
+        caps.codec = await sizeFor();
+        caps.size = SIZE.width + 'x' + SIZE.height;
     }
 
     try {
@@ -191,6 +201,21 @@ export async function capabilities() {
     } catch (e) { /* before permission this reads 0 or 1; not a failure */ }
 
     return caps;
+}
+
+// The largest picture this phone's encoder takes, kept in SIZE; false when it takes none of them.
+async function sizeFor() {
+    sizeAsked = true;
+    for (const size of SIZES) {
+        try {
+            const probe = await VideoEncoder.isConfigSupported({
+                codec: size.codec, width: size.width, height: size.height,
+                bitrate: BITRATE, framerate: FPS, avc: { format: 'annexb' },
+            });
+            if (probe.supported) { SIZE = size; return true; }
+        } catch (e) { /* this size is not taken; the next one may be */ }
+    }
+    return false;
 }
 
 // -- coming up ---------------------------------------------------------------
@@ -208,11 +233,12 @@ export async function start(chunkSink, stateSink, front, bridge) {
     raise('Starting');
 
     try {
+        if (!sizeAsked && typeof VideoEncoder === 'function') await sizeFor();
         const stream = await navigator.mediaDevices.getUserMedia({
             audio: false,
             video: {
-                width: { ideal: WIDTH },
-                height: { ideal: HEIGHT },
+                width: { ideal: SIZE.width },
+                height: { ideal: SIZE.height },
                 frameRate: { ideal: FPS, max: FPS },
                 facingMode: front ? 'user' : 'environment',
             },
@@ -290,8 +316,11 @@ export async function start(chunkSink, stateSink, front, bridge) {
             },
         });
 
+        // The level follows what the camera handed over, not what was asked for: Baseline 3.0 carries up to
+        // 720x576, a larger picture needs 3.1.
+        const codec = size.width * size.height > 720 * 576 ? 'avc1.42E01F' : 'avc1.42E01E';
         encoder.configure({
-            codec: CODEC,
+            codec,
             width: size.width, height: size.height,
             bitrate: BITRATE,
             framerate: FPS,
@@ -303,7 +332,7 @@ export async function start(chunkSink, stateSink, front, bridge) {
         });
 
         session = {
-            stream, video, encoder, front,
+            stream, video, encoder, front, codec,
             width: size.width, height: size.height,
             lastKeyAt: 0, lastStamp: -1, lastSentAt: 0, timer: null, stopped: false, bitrate: BITRATE,
         };
@@ -333,7 +362,7 @@ async function measure(video) {
 
     return video.videoWidth > 0
         ? { width: video.videoWidth, height: video.videoHeight }
-        : { width: WIDTH, height: HEIGHT };
+        : { width: SIZE.width, height: SIZE.height };
 }
 
 // Capture, on a clock of our own.
@@ -572,7 +601,7 @@ function makeDecoder(peer, who) {
         },
     });
 
-    decoder.configure({ codec: CODEC, optimizeForLatency: true });
+    decoder.configure({ codec: DECODE_CODEC, optimizeForLatency: true });
     return decoder;
 }
 
@@ -629,7 +658,7 @@ export function sizeToLink(bitrate) {
         // A reconfigure, not a new encoder: the stream keeps its sequence, so the far side sees a
         // change in quality rather than a gap it has to recover from.
         s.encoder.configure({
-            codec: CODEC, width: s.width, height: s.height,
+            codec: s.codec, width: s.width, height: s.height,
             bitrate: bitrate, framerate: FPS, latencyMode: 'realtime',
             avc: { format: 'annexb' },
         });

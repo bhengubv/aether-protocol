@@ -1,6 +1,10 @@
 @page "/lab/location-proof"
 @using Aether.Shared.Services.Lab
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.PoLLabState> PoLLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@PoLLabSaid" Redraw="@StateHasChanged" />
+@if (PoLLabSaid.Value.Known)
+{
 
 @* Proof-of-Location, judged by the real verifier. Each witness you collect co-signs the same coarse
    place and five-minute time bucket with a genuine Ed25519 key, and the subject countersigns the
@@ -15,28 +19,28 @@
         <p>Witnesses co-sign where you are; a reputation-weighted quorum verifies it. Self-vouching and Sybils rejected.</p>
     </header>
 
-    <section class="pol-verdict @(_lab.Verdict.IsValid ? "valid" : "invalid")">
+    <section class="pol-verdict @(PoLLabSaid.Value.Verdict.IsValid ? "valid" : "invalid")">
         <div class="pol-verdict-top">
             <span class="pol-disc"></span>
-            <span class="pol-verdict-word">@(_lab.Verdict.IsValid ? "Location proven" : "Not proven")</span>
+            <span class="pol-verdict-word">@(PoLLabSaid.Value.Verdict.IsValid ? "Location proven" : "Not proven")</span>
         </div>
         <div class="pol-verdict-metrics">
-            <span><b>@_lab.Verdict.DistinctWitnesses</b> / @_lab.MinWitnesses distinct witnesses</span>
-            <span><b>@_lab.Verdict.TotalWeight.ToString("0.00")</b> / @_lab.MinWeight.ToString("0.00") weight</span>
+            <span><b>@PoLLabSaid.Value.Verdict.DistinctWitnesses</b> / @PoLLabSaid.Value.MinWitnesses distinct witnesses</span>
+            <span><b>@PoLLabSaid.Value.Verdict.TotalWeight.ToString("0.00")</b> / @PoLLabSaid.Value.MinWeight.ToString("0.00") weight</span>
         </div>
-        @if (!_lab.Verdict.IsValid && _lab.Verdict.Reason is { } reason)
+        @if (!PoLLabSaid.Value.Verdict.IsValid && PoLLabSaid.Value.Verdict.Reason is { } reason)
         {
             <div class="pol-reason">@reason</div>
         }
     </section>
 
     <section class="pol-encounter">
-        <span>Encounter: geohash <b class="tag-mono">@_lab.EncounterGeohash</b> · @_lab.EncounterPlace · time bucket <b class="tag-mono">@_lab.TimeBucket</b></span>
+        <span>Encounter: geohash <b class="tag-mono">@PoLLabSaid.Value.EncounterGeohash</b> · @PoLLabSaid.Value.EncounterPlace · time bucket <b class="tag-mono">@PoLLabSaid.Value.TimeBucket</b></span>
     </section>
 
     <section class="pol-witnesses">
         <div class="pol-eyebrow">Nearby witnesses — tap to collect a co-signed attestation</div>
-        @foreach (var w in _lab.Rows)
+        @foreach (var w in PoLLabSaid.Value.Rows)
         {
             <div class="pol-row @(w.Collected ? "in" : null)">
                 <button class="pol-pick" @onclick="() => _lab.Toggle(w.Name)">
@@ -62,21 +66,21 @@
     </section>
 
     <section class="pol-self">
-        <button class="pol-selfbtn @(_lab.SelfVouch ? "on" : null)" @onclick="() => _lab.SetSelfVouch(!_lab.SelfVouch)">
-            <span class="pol-check @(_lab.SelfVouch ? "on" : null)"></span>
+        <button class="pol-selfbtn @(PoLLabSaid.Value.SelfVouch ? "on" : null)" @onclick="() => _lab.SetSelfVouch(!PoLLabSaid.Value.SelfVouch)">
+            <span class="pol-check @(PoLLabSaid.Value.SelfVouch ? "on" : null)"></span>
             <span>Add a self-vouch (the subject witnesses itself)</span>
         </button>
-        @if (_lab.SelfVouch)
+        @if (PoLLabSaid.Value.SelfVouch)
         {
             <span class="pol-self-note">Included above — and dropped by the verifier: a node cannot witness itself, so it never counts.</span>
         }
     </section>
 
-    @if (!string.IsNullOrEmpty(_lab.SignableBodyHex))
+    @if (!string.IsNullOrEmpty(PoLLabSaid.Value.SignableBodyHex))
     {
         <section class="pol-body">
             <div class="pol-eyebrow">The canonical bytes both parties sign</div>
-            <div class="pol-body-hex tag-mono">@Trunc(_lab.SignableBodyHex)</div>
+            <div class="pol-body-hex tag-mono">@Trunc(PoLLabSaid.Value.SignableBodyHex)</div>
         </section>
     }
 
@@ -87,6 +91,8 @@
         }
     </section>
 </div>
+
+}
 
 @code {
     private PoLLabService _lab = null!;

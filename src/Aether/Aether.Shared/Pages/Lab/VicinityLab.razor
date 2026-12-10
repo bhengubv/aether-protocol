@@ -1,6 +1,10 @@
 @page "/lab/vicinity"
 @using Aether.Shared.Services.Lab
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.VicinityLabState> VicinityLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@VicinityLabSaid" Redraw="@StateHasChanged" />
+@if (VicinityLabSaid.Value.Known)
+{
 
 @* A Lab surface for Proof-of-Vicinity — the anti-Sybil trust that lets an offline market
    tell one real neighbour from a thousand invented ones. Two halves: the real two-key exchange
@@ -30,22 +34,22 @@
 
             <div class="vy-who">
                 <span class="vy-who-l">Profile</span>
-                <span class="vy-who-tag mono">@_lab.SubjectUhid</span>
+                <span class="vy-who-tag mono">@VicinityLabSaid.Value.SubjectUhid</span>
             </div>
 
             <div class="vy-score">
                 <div class="vy-score-top">
-                    <span>@_lab.MeshScore.UniqueWitnesses distinct witness(es)</span>
-                    <span class="vy-score-w">weighted @_lab.MeshScore.WeightedScore.ToString("0.00")</span>
+                    <span>@VicinityLabSaid.Value.MeshScore.UniqueWitnesses distinct witness(es)</span>
+                    <span class="vy-score-w">weighted @VicinityLabSaid.Value.MeshScore.WeightedScore.ToString("0.00")</span>
                 </div>
-                <div class="vy-bar"><span style="width:@(Pct(_lab.MeshScore.WeightedScore))"></span></div>
+                <div class="vy-bar"><span style="width:@(Pct(VicinityLabSaid.Value.MeshScore.WeightedScore))"></span></div>
             </div>
 
-            <button class="vy-btn block" @onclick="Vouch" disabled="@(_lab.WitnessesRemaining == 0)">
-                @(_lab.WitnessesRemaining == 0 ? "Both neighbours have vouched" : "A neighbour vouches in person")
+            <button class="vy-btn block" @onclick="Vouch" disabled="@(VicinityLabSaid.Value.WitnessesRemaining == 0)">
+                @(VicinityLabSaid.Value.WitnessesRemaining == 0 ? "Both neighbours have vouched" : "A neighbour vouches in person")
             </button>
 
-            @if (_lab.LastAcceptedOnMesh is { } t)
+            @if (VicinityLabSaid.Value.LastAcceptedOnMesh is { } t)
             {
                 <div class="vy-tok">
                     <div class="vy-tok-h">token accepted</div>
@@ -69,25 +73,25 @@
 
             <div class="vy-who">
                 <span class="vy-who-l">Profile</span>
-                <span class="vy-who-tag mono">@_lab.DefenceSubjectPetname</span>
+                <span class="vy-who-tag mono">@VicinityLabSaid.Value.DefenceSubjectPetname</span>
             </div>
 
             <div class="vy-score">
                 <div class="vy-score-top">
-                    <span>@_lab.DefenceScore.UniqueWitnesses distinct witness(es)</span>
-                    <span class="vy-score-w">weighted @_lab.DefenceScore.WeightedScore.ToString("0.00")</span>
+                    <span>@VicinityLabSaid.Value.DefenceScore.UniqueWitnesses distinct witness(es)</span>
+                    <span class="vy-score-w">weighted @VicinityLabSaid.Value.DefenceScore.WeightedScore.ToString("0.00")</span>
                 </div>
-                <div class="vy-bar"><span style="width:@(Pct(_lab.DefenceScore.WeightedScore))"></span></div>
+                <div class="vy-bar"><span style="width:@(Pct(VicinityLabSaid.Value.DefenceScore.WeightedScore))"></span></div>
             </div>
 
-            @if (_lab.PristineVerify is not null || _lab.TamperedVerify is not null)
+            @if (VicinityLabSaid.Value.PristineVerify is not null || VicinityLabSaid.Value.TamperedVerify is not null)
             {
                 <div class="vy-verdicts">
-                    @if (_lab.PristineVerify is { } pv)
+                    @if (VicinityLabSaid.Value.PristineVerify is { } pv)
                     {
                         <span class="vy-vd @(pv ? "ok" : "no")">real token: @(pv ? "VALID" : "REJECTED")</span>
                     }
-                    @if (_lab.TamperedVerify is { } tv)
+                    @if (VicinityLabSaid.Value.TamperedVerify is { } tv)
                     {
                         <span class="vy-vd @(tv ? "ok" : "no")">tampered token: @(tv ? "VALID (BAD!)" : "REJECTED")</span>
                     }
@@ -96,8 +100,8 @@
 
             <div class="vy-acts">
                 <button class="vy-btn" @onclick="AddVouch">A neighbour vouches</button>
-                <button class="vy-btn ghost" @onclick="Tamper" disabled="@(!_lab.HasLastToken)">Tamper the token</button>
-                <button class="vy-btn ghost" @onclick="Defect" disabled="@(_lab.DefenceScore.WeightedScore <= 0)">Report a defection (−20%)</button>
+                <button class="vy-btn ghost" @onclick="Tamper" disabled="@(!VicinityLabSaid.Value.HasLastToken)">Tamper the token</button>
+                <button class="vy-btn ghost" @onclick="Defect" disabled="@(VicinityLabSaid.Value.DefenceScore.WeightedScore <= 0)">Report a defection (−20%)</button>
             </div>
         </div>
     </section>
@@ -112,6 +116,8 @@
         </div>
     </section>
 </div>
+
+}
 
 @code {
     private readonly VicinityLabService _lab = new();

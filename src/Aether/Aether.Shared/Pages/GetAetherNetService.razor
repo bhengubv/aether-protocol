@@ -125,9 +125,9 @@
 
 <style>
     .wiz { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--bg); z-index: 60; }
-    .wiz-body { flex: 1 1 auto; overflow-y: auto; scrollbar-width: none; padding: max(env(safe-area-inset-top), 28px) 22px 8px; }
+    .wiz-body { flex: 1 1 auto; overflow-y: auto; scrollbar-width: none; padding: max(var(--inset-top, env(safe-area-inset-top, 0px)), 28px) 22px 8px; }
     .wiz-body::-webkit-scrollbar { display: none; }
-    .wiz-foot { flex: 0 0 auto; padding: 12px 22px calc(env(safe-area-inset-bottom) + 18px); display: flex; flex-direction: column; gap: 14px; }
+    .wiz-foot { flex: 0 0 auto; padding: 12px 22px calc(var(--inset-bottom, env(safe-area-inset-bottom, 0px)) + 18px); display: flex; flex-direction: column; gap: 14px; }
 
     .pane { display: flex; flex-direction: column; gap: 14px; padding-top: 12px; max-width: 560px; margin: 0 auto; }
     .pane h1 { font-size: 1.9rem; font-weight: 830; letter-spacing: -0.02em; color: var(--ink); }

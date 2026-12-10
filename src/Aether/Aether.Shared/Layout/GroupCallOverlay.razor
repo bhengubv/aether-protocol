@@ -3,6 +3,8 @@
 @inject GroupCallService Calls
 @inject AetherStore Store
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.GroupCallState> GroupCallSaid
+<Aether.Shared.State.Said.RedrawOn State="@GroupCallSaid" Redraw="@StateHasChanged" />
 
 @*
     A call with more than two people in it.
@@ -13,7 +15,7 @@
     those into CallOverlay would have made both harder to read than either is apart.
 *@
 
-@if (Calls.IsRinging || Calls.Joined)
+@if (GroupCallSaid.Value.IsRinging || GroupCallSaid.Value.Joined)
 {
     <div class="gcall @(ShowingVideo ? "over-video" : null)">
 
@@ -24,15 +26,15 @@
             <div class="gname">@GroupName</div>
             <div class="gstate">@State</div>
 
-            @if (Calls.Joined)
+            @if (GroupCallSaid.Value.Joined)
             {
                 <div class="gpeople">
-                    @foreach (var who in Calls.Participants)
+                    @foreach (var who in GroupCallSaid.Value.Participants)
                     {
                         <span class="gperson" style="border-color:@TagPalette.For(who)">
                             <span class="gdot" style="background:@TagPalette.For(who)"></span>
                             <span class="gtag">@who</span>
-                            @if (Calls.OnCamera.Contains(who))
+                            @if (GroupCallSaid.Value.OnCamera.Contains(who))
                             {
                                 <svg class="gcam" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2"/></svg>
                             }
@@ -42,33 +44,33 @@
             }
         </div>
 
-        @if (Calls.Joined)
+        @if (GroupCallSaid.Value.Joined)
         {
             <div class="gactions">
                 @* The camera is capped by the number of decoders this phone has, not by the radio —
                    so the reason, when there is one, names the actual limit rather than saying no. *@
-                <button class="gbtn @(Calls.CameraOn ? "on" : null)"
-                        disabled="@(!Calls.CanSendVideo && !Calls.CameraOn)"
+                <button class="gbtn @(GroupCallSaid.Value.CameraOn ? "on" : null)"
+                        disabled="@(!GroupCallSaid.Value.CanSendVideo && !GroupCallSaid.Value.CameraOn)"
                         @onclick="ToggleCamera"
-                        title="@(Calls.CanSendVideo || Calls.CameraOn
-                            ? (Calls.CameraOn ? "Turn the camera off" : "Turn the camera on")
-                            : Calls.CannotSendVideoReason)">
+                        title="@(GroupCallSaid.Value.CanSendVideo || GroupCallSaid.Value.CameraOn
+                            ? (GroupCallSaid.Value.CameraOn ? "Turn the camera off" : "Turn the camera on")
+                            : GroupCallSaid.Value.CannotSendVideoReason)">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M23 7l-7 5 7 5V7z" /><rect x="1" y="5" width="15" height="14" rx="2" />
-                        @if (!Calls.CameraOn) { <path d="M3 3l18 18" /> }
+                        @if (!GroupCallSaid.Value.CameraOn) { <path d="M3 3l18 18" /> }
                     </svg>
-                    <span>@(Calls.CameraOn ? "Camera on" : "Camera")</span>
+                    <span>@(GroupCallSaid.Value.CameraOn ? "Camera on" : "Camera")</span>
                 </button>
             </div>
 
-            @if (!Calls.CanSendVideo && !Calls.CameraOn && Calls.CannotSendVideoReason is { } why)
+            @if (!GroupCallSaid.Value.CanSendVideo && !GroupCallSaid.Value.CameraOn && GroupCallSaid.Value.CannotSendVideoReason is { } why)
             {
                 <div class="gwhy @(ShowingVideo ? "hidden" : null)">@why</div>
             }
         }
 
         <div class="gend">
-            @if (Calls.IsRinging)
+            @if (GroupCallSaid.Value.IsRinging)
             {
                 <button class="gcend join" @onclick="Join">Join</button>
                 <button class="gcend leave" @onclick="Decline">Decline</button>
@@ -87,22 +89,22 @@
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);
 
     /// <summary>True when anyone's camera is on, so the picture behind this must not be painted over.</summary>
-    private bool ShowingVideo => Calls.CameraOn || Calls.OnCamera.Count > 0;
+    private bool ShowingVideo => GroupCallSaid.Value.CameraOn || GroupCallSaid.Value.OnCamera.Count > 0;
 
     private string GroupName =>
-        Calls.GroupId is { } id ? Store.GetGroup(id)?.Name ?? id : "Group";
+        GroupCallSaid.Value.GroupId is { } id ? Store.GetGroup(id)?.Name ?? id : "Group";
 
     /// <summary>What is happening, in the words someone would use rather than a state name.</summary>
-    private string State => Calls.IsRinging
+    private string State => GroupCallSaid.Value.IsRinging
         ? "Group call"
-        : Calls.Participants.Count <= 1
+        : GroupCallSaid.Value.Participants.Count <= 1
             ? "Waiting for someone to join…"
-            : Calls.Participants.Count + " people";
+            : GroupCallSaid.Value.Participants.Count + " people";
 
     private async Task Join() => await Calls.JoinAsync();
     private async Task Decline() => await Calls.DeclineAsync();
     private async Task Leave() => await Calls.LeaveAsync();
-    private async Task ToggleCamera() => await Calls.SetCameraAsync(!Calls.CameraOn);
+    private async Task ToggleCamera() => await Calls.SetCameraAsync(!GroupCallSaid.Value.CameraOn);
 
     public void Dispose() => Calls.Changed -= OnChanged;
 }

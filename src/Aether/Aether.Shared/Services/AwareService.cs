@@ -13,18 +13,14 @@ public sealed class AwareService
         _menu.Told += OnTold;
     }
 
-    private Shown Now => _menu.Held<Shown>(global::AetherNetNodeService.Ipc.NodeOp.GetAwareService, global::AetherNetNodeService.Ipc.NodeOp.EventAwareService);
-    public global::System.Collections.Generic.IReadOnlyList<global::AetherNetNodeService.AwareThing> MovingWithYou => Now.MovingWithYou;
-    public global::AetherNetNodeService.AwareReport Report => Now.Report;
-
     public void Listen()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.AwareServiceListen, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventAwareService);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.AwareServiceListen, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventAwareService);
     }
 
     public async global::System.Threading.Tasks.Task RefreshAsync(global::System.Threading.CancellationToken cancellationToken = default)
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.AwareServiceRefresh, null, cancellationToken: cancellationToken); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventAwareService);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.AwareServiceRefresh, null, cancellationToken: cancellationToken); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventAwareService);
     }
 
     public event global::System.Action? Changed;
@@ -35,12 +31,5 @@ public sealed class AwareService
         {
             case global::AetherNetNodeService.Ipc.NodeOp.EventAwareService: Changed?.Invoke(); break;
         }
-    }
-
-    // What the service last said this holds.
-    private sealed class Shown
-    {
-        public global::System.Collections.Generic.IReadOnlyList<global::AetherNetNodeService.AwareThing> MovingWithYou { get; init; } = default!;
-        public global::AetherNetNodeService.AwareReport Report { get; init; } = default!;
     }
 }

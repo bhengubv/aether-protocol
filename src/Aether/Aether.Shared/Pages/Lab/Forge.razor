@@ -2,6 +2,10 @@
 @using Aether.Shared.Services.Lab
 @using AetherNet.Forge.Models
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.ForgeLabState> ForgeLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@ForgeLabSaid" Redraw="@StateHasChanged" />
+@if (ForgeLabSaid.Value.Known)
+{
 
 @* The Forge mesh package cache — a mesh-local mirror of a package registry (npm, pip, cargo, go,
    nuget, git). Node A publishes an artifact once; the cache entry gossips to node B over the mesh on
@@ -98,16 +102,18 @@
 
     @* ── Wire log ────────────────────────────────────────────────────────────── *@
     <section class="frg-log">
-        @foreach (var line in _lab.Log)
+        @foreach (var line in ForgeLabSaid.Value.Log)
         {
             <div class="frg-line"><span class="frg-who">@line.Who</span><span class="frg-text">@line.Text</span></div>
         }
-        @if (_lab.Log.Count == 0)
+        @if (ForgeLabSaid.Value.Log.Count == 0)
         {
             <div class="frg-line frg-empty">Bringing the two nodes up…</div>
         }
     </section>
 </div>
+
+}
 
 @code {
     private readonly ForgeLabService _lab = new();
@@ -150,8 +156,8 @@
     // entries can be tagged "via mesh".
     private (string Name, ForgeStats? Stats, IReadOnlyCollection<string>? Gossiped, bool Slate)[] Nodes() => new[]
     {
-        ("Node A — publisher", _lab.StatsA, (IReadOnlyCollection<string>?)null, false),
-        ("Node B — mirror", _lab.StatsB, (IReadOnlyCollection<string>?)_lab.LearnedByGossip, true),
+        ("Node A — publisher", ForgeLabSaid.Value.StatsA, (IReadOnlyCollection<string>?)null, false),
+        ("Node B — mirror", ForgeLabSaid.Value.StatsB, (IReadOnlyCollection<string>?)ForgeLabSaid.Value.LearnedByGossip, true),
     };
 
     public void Dispose() { _lab.Changed -= OnChanged; _lab.Dispose(); }

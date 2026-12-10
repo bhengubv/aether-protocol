@@ -93,9 +93,27 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
             <div class="call-state"><CallDuration Idle="@Waiting(call)" /></div>
         </div>
 
-        @if (call.State == CallState.Connected)
+        @* A layer whose only job is to bring the controls back.
+           The wake tap used to rely on landing on the picture, which means it depended on which child
+           element happened to be under the finger and on that element not having pointer-events
+           disabled. When it failed there was no way back: the controls were opacity 0 and untappable,
+           and that includes Hang up — a call with no way to end it. A dedicated layer cannot miss. *@
+        @if (ShowingVideo && !_chromeUp)
         {
-            <div class="call-actions @ChromeClass">
+            <div class="call-wake" @onclick="Wake"></div>
+        }
+
+        @* On a connected call every control is one row at the bottom, Hang up at its end, so the picture keeps the
+           screen: Mute, Speaker and Camera sat in a block of their own above Hang up, across the middle of whoever
+           you were looking at (asked for 2026-12-10). The row is narrow enough for a 360px phone with Flip in it. *@
+        <div class="call-end @(call.State == CallState.Connected ? "connected" : null) @ChromeClass">
+            @if (call.State == CallState.Incoming)
+            {
+                <button class="cend answer" @onclick="Answer">Answer</button>
+                <button class="cend decline" @onclick="Decline">Decline</button>
+            }
+            else if (call.State == CallState.Connected)
+            {
                 <button class="cbtn @(Calls.IsMuted ? "on" : null)" @onclick="ToggleMute"
                         title="@(Calls.IsMuted ? "Unmute" : "Mute")">
                     @if (Calls.IsMuted)
@@ -141,24 +159,11 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
                         <span>Flip</span>
                     </button>
                 }
-            </div>
-        }
 
-        @* A layer whose only job is to bring the controls back.
-           The wake tap used to rely on landing on the picture, which means it depended on which child
-           element happened to be under the finger and on that element not having pointer-events
-           disabled. When it failed there was no way back: the controls were opacity 0 and untappable,
-           and that includes Hang up — a call with no way to end it. A dedicated layer cannot miss. *@
-        @if (ShowingVideo && !_chromeUp)
-        {
-            <div class="call-wake" @onclick="Wake"></div>
-        }
-
-        <div class="call-end @(call.State == CallState.Connected ? "connected" : null) @ChromeClass">
-            @if (call.State == CallState.Incoming)
-            {
-                <button class="cend answer" @onclick="Answer">Answer</button>
-                <button class="cend decline" @onclick="Decline">Decline</button>
+                <button class="cbtn hang" @onclick="HangUp" title="Hang up">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3.6 14.2c4.7-4.3 12.1-4.3 16.8 0l-1.9 2.6-3.3-1.3.1-2.4c-2.1-.7-4.4-.7-6.6 0l.1 2.4-3.3 1.3z" /></svg>
+                    <span>Hang up</span>
+                </button>
             }
             else
             {
@@ -399,7 +404,7 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
         position: fixed; left: 0; right: 0; bottom: 0; z-index: 950;
         appearance: none; border: none; cursor: pointer; width: 100%;
         display: flex; align-items: center; gap: 10px;
-        padding: 11px 16px calc(11px + env(safe-area-inset-bottom, 0px));
+        padding: 11px 16px calc(11px + var(--inset-bottom, env(safe-area-inset-bottom, 0px)));
         background: var(--surface-2); color: var(--on-surface-2); --ink: var(--on-surface-2); --ink-2: var(--on-surface-2); --ink-3: var(--on-surface-2); --brand: var(--on-surface-2); border: 1.5px solid var(--on-surface-2); font-size: 0.9rem;
     }
     .cb-dot { width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: cbpulse 1.6s ease-in-out infinite; }
@@ -461,7 +466,7 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
        face to behave like a mirror, and the far end must receive them the right way round. */
     .cv-self {
         position: absolute; right: 14px;
-        top: calc(14px + env(safe-area-inset-top, 0px));
+        top: calc(14px + var(--inset-top, env(safe-area-inset-top, 0px)));
         width: 27vw; max-width: 132px; aspect-ratio: 9 / 16;
         object-fit: cover; border-radius: 16px;
         background: #111; box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45);
@@ -481,7 +486,7 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
     }
     .call-video.swapped .cv-main {
         inset: auto 14px auto auto;
-        top: calc(14px + env(safe-area-inset-top, 0px));
+        top: calc(14px + var(--inset-top, env(safe-area-inset-top, 0px)));
         width: 27vw; max-width: 132px; aspect-ratio: 9 / 16;
         border-radius: 16px; overflow: hidden;
         box-shadow: 0 6px 22px rgba(0, 0, 0, 0.45);
@@ -492,8 +497,7 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
 
     /* The controls get out of the way of the picture, and come back on a tap. Four buttons parked
        permanently across somebody's face is the thing that reads as unfinished. */
-    .call-actions, .call-end, .call-min { transition: opacity 200ms ease, transform 200ms ease; }
-    .call-actions.away { opacity: 0; pointer-events: none; transform: translateY(12px); }
+    .call-end, .call-min { transition: opacity 200ms ease, transform 200ms ease; }
     .call-min.away { opacity: 0; pointer-events: none; }
 
     /* Above the picture and below nothing. It exists only while the controls are away, so it can
@@ -512,7 +516,7 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
        explanation reads as a broken app; two words read as a bad signal, which is the truth. */
     .call-weak {
         position: absolute; left: 50%; transform: translateX(-50%);
-        top: calc(18px + env(safe-area-inset-top, 0px));
+        top: calc(18px + var(--inset-top, env(safe-area-inset-top, 0px)));
         padding: 6px 14px; border-radius: 999px;
         background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(6px);
         color: #fff; font-size: 0.8rem; font-weight: 650; letter-spacing: 0.02em;
@@ -525,11 +529,8 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
     .call-screen:has(.call-who.hidden) {
         justify-content: flex-end; padding: 0;
     }
-    .call-screen:has(.call-who.hidden) .call-actions {
-        margin: 0 0 14px; padding: 0 16px; width: 100%;
-    }
     .call-screen:has(.call-who.hidden) .call-end {
-        margin-bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+        margin-bottom: calc(22px + var(--inset-bottom, env(safe-area-inset-bottom, 0px)));
     }
     /* The hide transform has to win over the docking one, or hidden controls slide the wrong way. */
     .call-screen:has(.call-who.hidden) .call-end:not(.away) { transform: none; }
@@ -545,11 +546,10 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
         background: linear-gradient(to top, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.5) 42%, transparent 100%);
         pointer-events: none; z-index: 1;
     }
-    .call-screen:has(.call-who.hidden) .call-actions,
     .call-screen:has(.call-who.hidden) .call-end,
     .call-screen:has(.call-who.hidden) .call-min,
     .call-weak { z-index: 2; }
-    .call-screen:has(.call-who.hidden) .cbtn {
+    .call-screen:has(.call-who.hidden) .cbtn:not(.hang) {
         background: rgba(18, 18, 20, 0.58); border-color: rgba(255, 255, 255, 0.26); color: #fff;
         backdrop-filter: blur(10px);
         text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
@@ -581,10 +581,6 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
        Four fixed 96px buttons plus their padding wants 582px; a 360px phone has 360, so Mute ran off
        one edge and Flip off the other the moment turning the camera on added a fourth. Nothing said
        so — the row simply overflowed, and two controls became unreachable. */
-    .call-actions {
-        display: flex; gap: 8px; margin-bottom: 8vh;
-        max-width: 100%; justify-content: center; flex-wrap: wrap;
-    }
     .cbtn {
         appearance: none; border: 1px solid var(--line); background: var(--surface); color: var(--on-surface); --ink: var(--on-surface); --ink-2: var(--on-surface); --ink-3: var(--on-surface); --brand: var(--on-surface);
         color: var(--ink-2); border-radius: 18px; padding: 12px 8px;
@@ -600,8 +596,15 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
     /* Answer and Hang up belong to different screens that replace each other, so they must never
        occupy the same pixels — answering would otherwise leave a finger resting on Hang up. The
        connected screen's control sits well below where the ringing screen's pair was. */
-    .call-end.connected { transform: translateY(42px); }
     .call-end { display: flex; gap: 16px; }
+    .call-end.connected {
+        width: 100%; max-width: 520px; gap: 8px; justify-content: center; flex-wrap: nowrap;
+        margin-top: auto; padding-inline: 12px; box-sizing: border-box;
+    }
+    .call-end.connected .cbtn { flex: 1 1 0; max-width: 84px; padding: 10px 4px; border-radius: 16px; font-size: 0.72rem; }
+    .cbtn.hang { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; --ink-2: #fff; }
+    /* Away, the row is invisible, and only Hang up still takes a tap. */
+    .call-end.away .cbtn:not(.hang) { pointer-events: none; }
     .cend {
         appearance: none; border: none; border-radius: 999px;
         padding: 16px 30px; font-size: 1rem; font-weight: 700; color: #fff; cursor: pointer;

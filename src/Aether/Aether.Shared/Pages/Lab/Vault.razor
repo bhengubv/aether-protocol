@@ -1,6 +1,10 @@
 @page "/lab/vault"
 @using Aether.Shared.Services.Lab
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.VaultLabState> VaultLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@VaultLabSaid" Redraw="@StateHasChanged" />
+@if (VaultLabSaid.Value.Known)
+{
 
 @* Erasure-coded distributed backup, driven live. The secret below is sharded by the real systematic
    Cauchy-Reed-Solomon codec into ten data shards and four parity shards — any TEN of the fourteen
@@ -17,18 +21,18 @@
 
     <section class="vault-secret">
         <label class="vault-label">The secret to protect</label>
-        <textarea class="field-input vault-input" rows="2" @bind="_lab.Secret" @bind:event="oninput"></textarea>
+        <textarea class="field-input vault-input" rows="2" @bind:get="VaultLabSaid.Value.Secret" @bind:set="value => _lab.Secret = value" @bind:event="oninput"></textarea>
         <div class="vault-actions">
-            <button class="btn ink" @onclick="Backup" disabled="@_busy">@(_lab.HasBackup ? "Re-shard" : "Back it up")</button>
-            @if (_lab.HasBackup)
+            <button class="btn ink" @onclick="Backup" disabled="@_busy">@(VaultLabSaid.Value.HasBackup ? "Re-shard" : "Back it up")</button>
+            @if (VaultLabSaid.Value.HasBackup)
             {
                 <button class="btn ghost" @onclick="Recover" disabled="@_busy">Recover now</button>
-                <button class="btn ghost" @onclick="ReReplicate" disabled="@(_busy || _lab.OnlineCount < VaultLabService.K)">Re-replicate</button>
+                <button class="btn ghost" @onclick="ReReplicate" disabled="@(_busy || VaultLabSaid.Value.OnlineCount < VaultLabService.K)">Re-replicate</button>
             }
         </div>
     </section>
 
-    @if (_lab.HasBackup && _lab.Health is { } h)
+    @if (VaultLabSaid.Value.HasBackup && VaultLabSaid.Value.Health is { } h)
     {
         <section class="vault-health">
             <div class="vault-metric">
@@ -59,10 +63,10 @@
         </section>
         <p class="vault-hint">Tap a shard to drop or restore its peer. Ten filled shards is the floor — the fourteenth through eleventh are pure headroom.</p>
 
-        @if (_lab.Recovered is { } rec)
+        @if (VaultLabSaid.Value.Recovered is { } rec)
         {
             <section class="vault-recovered">
-                <div class="vault-rec-label">Recovered @(_lab.IntegrityOk ? "· SHA-256 verified" : "· HASH MISMATCH")</div>
+                <div class="vault-rec-label">Recovered @(VaultLabSaid.Value.IntegrityOk ? "· SHA-256 verified" : "· HASH MISMATCH")</div>
                 <div class="vault-rec-body">@rec</div>
             </section>
         }
@@ -89,6 +93,8 @@
         }
     </section>
 </div>
+
+}
 
 @code {
     private VaultLabService _lab = null!;

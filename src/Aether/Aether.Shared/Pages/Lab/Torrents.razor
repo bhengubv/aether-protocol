@@ -1,6 +1,10 @@
 @page "/lab/torrents"
 @using Aether.Shared.Services.Lab
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.TorrentsLabState> TorrentsLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@TorrentsLabSaid" Redraw="@StateHasChanged" />
+@if (TorrentsLabSaid.Value.Known)
+{
 
 @* BitTorrent, from scratch, meeting the mesh. Everything here is the real AetherNet.BitTorrent stack:
    the v1 info-hash is a genuine SHA-1 over the bencoded info dictionary (a stock client computes the
@@ -25,7 +29,7 @@
             <button class="btn ink" @onclick="Build">Build .torrent</button>
         </div>
 
-        @if (_lab.Built is { } b)
+        @if (TorrentsLabSaid.Value.Built is { } b)
         {
             <div class="tor-out">
                 <div class="tor-row"><span class="tor-k">v1 info-hash</span><span class="tor-v mono">@b.InfoHashV1</span></div>
@@ -44,9 +48,9 @@
     <section class="tor-card">
         <div class="tor-eyebrow">Ingest into the mesh — SHA-256 chunks</div>
         <p class="tor-note">The gateway re-hashes the torrent's bytes into content-addressed chunks so offline peers can pull and reassemble them over AetherNet's own protocol.</p>
-        <button class="btn" @onclick="Ingest" disabled="@(_lab.Built is null)">Ingest into mesh →</button>
+        <button class="btn" @onclick="Ingest" disabled="@(TorrentsLabSaid.Value.Built is null)">Ingest into mesh →</button>
 
-        @if (_lab.Ingest is { } g)
+        @if (TorrentsLabSaid.Value.Ingest is { } g)
         {
             <div class="tor-out">
                 <div class="tor-grid">
@@ -75,7 +79,7 @@
             <input class="field-input" @bind="_seedBody" placeholder="content that lived on the mesh first" />
             <button class="btn ghost" @onclick="ReSeed">Package as .torrent →</button>
         </div>
-        @if (_lab.Export is { } e)
+        @if (TorrentsLabSaid.Value.Export is { } e)
         {
             <div class="tor-out">
                 <div class="tor-row"><span class="tor-k">v1 info-hash</span><span class="tor-v mono">@e.InfoHashV1</span></div>
@@ -94,7 +98,7 @@
             <button class="btn ghost" @onclick="() => _lab.ShowRoutingTable()">Show a routing table</button>
             <button class="btn ghost" @onclick="RunDht">Run two live nodes</button>
         </div>
-        @if (_lab.Dht is { Contacts: > 0 } d)
+        @if (TorrentsLabSaid.Value.Dht is { Contacts: > 0 } d)
         {
             <div class="tor-out">
                 <div class="tor-grid">
@@ -117,16 +121,18 @@
 
     @* ── Wire log ────────────────────────────────────────────────────────────── *@
     <section class="tor-log">
-        @foreach (var line in _lab.Log)
+        @foreach (var line in TorrentsLabSaid.Value.Log)
         {
             <div class="tor-line"><span class="tor-who">@line.Who</span><span class="tor-text">@line.Text</span></div>
         }
-        @if (_lab.Log.Count == 0)
+        @if (TorrentsLabSaid.Value.Log.Count == 0)
         {
             <div class="tor-line tor-empty">Build a torrent to begin. Each step drives the real BitTorrent stack.</div>
         }
     </section>
 </div>
+
+}
 
 @code {
     private readonly TorrentsLabService _lab = new();

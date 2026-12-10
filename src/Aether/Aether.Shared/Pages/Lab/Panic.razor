@@ -1,6 +1,10 @@
 @page "/lab/panic"
 @using Aether.Shared.Services.Lab
 @implements IDisposable
+@inject Fluxor.IState<global::Aether.Shared.State.Said.PanicLabState> PanicLabSaid
+<Aether.Shared.State.Said.RedrawOn State="@PanicLabSaid" Redraw="@StateHasChanged" />
+@if (PanicLabSaid.Value.Known)
+{
 
 @* The duress PIN that turns the keys to noise.
 
@@ -132,24 +136,26 @@
     .pan-fresh { font-size: 13px; font-weight: 650; line-height: 1.5; color: var(--ink); }
 </style>
 
+}
+
 @code {
     // The lab runs in AetherNetService; this page shows it and passes on what the person does.
     private PanicLabService _lab = null!;
 
-    private string _duressPin { get => _lab.DuressPin; set => _lab.DuressPin = value; }
-    private string _hashHex => _lab.HashHex;
-    private bool _armed => _lab.Armed;
-    private string _unlockPin { get => _lab.UnlockPin; set => _lab.UnlockPin = value; }
-    private IReadOnlyList<PanicLabService.EntryView> _store => _lab.Store;
-    private bool _wiped => _lab.Wiped;
-    private string? _outcome => _lab.Outcome;
-    private int _manifestCount => _lab.ManifestCount;
-    private string _erasedName => _lab.ErasedName;
-    private string _eraseBefore => _lab.EraseBefore;
-    private string _eraseAfter => _lab.EraseAfter;
-    private int _maxPreKeys => _lab.MaxPreKeys;
-    private int _identityKeyCount => _lab.IdentityKeyCount;
-    private string ExampleNames => _lab.ExampleNames;
+    private string _duressPin { get => PanicLabSaid.Value.DuressPin; set => _lab.DuressPin = value; }
+    private string _hashHex => PanicLabSaid.Value.HashHex;
+    private bool _armed => PanicLabSaid.Value.Armed;
+    private string _unlockPin { get => PanicLabSaid.Value.UnlockPin; set => _lab.UnlockPin = value; }
+    private IReadOnlyList<PanicLabService.EntryView> _store => PanicLabSaid.Value.Store;
+    private bool _wiped => PanicLabSaid.Value.Wiped;
+    private string? _outcome => PanicLabSaid.Value.Outcome;
+    private int _manifestCount => PanicLabSaid.Value.ManifestCount;
+    private string _erasedName => PanicLabSaid.Value.ErasedName;
+    private string _eraseBefore => PanicLabSaid.Value.EraseBefore;
+    private string _eraseAfter => PanicLabSaid.Value.EraseAfter;
+    private int _maxPreKeys => PanicLabSaid.Value.MaxPreKeys;
+    private int _identityKeyCount => PanicLabSaid.Value.IdentityKeyCount;
+    private string ExampleNames => PanicLabSaid.Value.ExampleNames;
 
     protected override void OnInitialized()
     {

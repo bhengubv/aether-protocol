@@ -3,6 +3,10 @@
 @inject MyPages Mine
 @inject MeshWebService Mesh
 @inject IJSRuntime JS
+@inject Fluxor.IState<global::Aether.Shared.State.Said.MyPagesState> MyPagesSaid
+@inject Fluxor.IState<global::Aether.Shared.State.Said.MeshWebState> MeshWebSaid
+<Aether.Shared.State.Said.RedrawOn State="@MyPagesSaid" Redraw="@StateHasChanged" />
+<Aether.Shared.State.Said.RedrawOn State="@MeshWebSaid" Redraw="@StateHasChanged" />
 
 @* The page, the stylesheet, and the page as somebody else's phone will draw it.
 
@@ -27,7 +31,7 @@
             <span class="me-face">@Initial</span>
             <span class="me-who">
                 <span class="me-name">@Heading</span>
-                <span class="me-addr">@Mesh.LocalTag/@(_name.Length > 0 ? _name : "…")</span>
+                <span class="me-addr">@MeshWebSaid.Value.LocalTag/@(_name.Length > 0 ? _name : "…")</span>
             </span>
         </span>
 
@@ -373,7 +377,7 @@
     {
         if (Fresh)
         {
-            _doc = Seed is not null ? Wearing(Seed) : PageTemplate.All[0].Build(Mine.OwnerName);
+            _doc = Seed is not null ? Wearing(Seed) : PageTemplate.All[0].Build(MyPagesSaid.Value.OwnerName);
             // Left empty on purpose: NameIt derives the address from the title the moment there is
             // one. Pre-filling it from the template meant a page called "Sarah" answered at /me-2,
             // because the address had already been decided before anybody wrote anything.
@@ -740,13 +744,13 @@
 
     /// <summary>What the header calls this page — its title, else the owner, else "Your page".</summary>
     private string Heading =>
-        _doc.Title is { Length: > 0 } t ? t : Mine.OwnerName is { Length: > 0 } o ? o : "Your page";
+        _doc.Title is { Length: > 0 } t ? t : MyPagesSaid.Value.OwnerName is { Length: > 0 } o ? o : "Your page";
 
     /// <summary>One letter for the face in the header — theirs if they have a name, their tag if not.</summary>
     private string Initial =>
         (_doc.Title is { Length: > 0 } t ? t
-         : Mine.OwnerName is { Length: > 0 } o ? o
-         : Mesh.LocalTag ?? "?").Trim()[..1].ToUpperInvariant();
+         : MyPagesSaid.Value.OwnerName is { Length: > 0 } o ? o
+         : MeshWebSaid.Value.LocalTag ?? "?").Trim()[..1].ToUpperInvariant();
 
     /// <summary>Whether the look gallery is open.</summary>
     private bool _looking;

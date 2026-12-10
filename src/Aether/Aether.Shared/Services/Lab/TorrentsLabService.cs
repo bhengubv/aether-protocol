@@ -13,38 +13,32 @@ public sealed class TorrentsLabService : global::System.IDisposable
         _menu = global::Aether.Shared.Cache.ServiceMenu.Now;
         _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.NewTorrents, null);
         _menu.Told += OnTold;
+        _menu.AskAfresh(global::AetherNetNodeService.Ipc.NodeOp.EventTorrents);
     }
-
-    private Shown Now => _menu.Held<Shown>(global::AetherNetNodeService.Ipc.NodeOp.GetTorrents, global::AetherNetNodeService.Ipc.NodeOp.EventTorrents);
-    public global::Aether.Shared.Services.Lab.TorrentsLabService.TorrentBuild? Built => Now.Built;
-    public global::Aether.Shared.Services.Lab.TorrentsLabService.DhtView? Dht => Now.Dht;
-    public global::Aether.Shared.Services.Lab.TorrentsLabService.TorrentExport? Export => Now.Export;
-    public global::Aether.Shared.Services.Lab.TorrentsLabService.MeshIngest? Ingest => Now.Ingest;
-    public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.TorrentsLabService.LogLine> Log => Now.Log;
 
     public void BuildTorrent(string name, string text, string? tracker)
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.TorrentsBuildTorrent, new { name, text, tracker }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventTorrents);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.TorrentsBuildTorrent, new { name, text, tracker }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventTorrents);
     }
 
     public async global::System.Threading.Tasks.Task IngestIntoMeshAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.TorrentsIngestIntoMesh, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventTorrents);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.TorrentsIngestIntoMesh, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventTorrents);
     }
 
     public void ReSeedAsTorrent(string contentName, string body)
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.TorrentsReSeedAsTorrent, new { contentName, body }); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventTorrents);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.TorrentsReSeedAsTorrent, new { contentName, body }); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventTorrents);
     }
 
     public async global::System.Threading.Tasks.Task RunLiveDhtAsync()
     {
-        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.TorrentsRunLiveDht, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventTorrents);
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.TorrentsRunLiveDht, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventTorrents);
     }
 
     public void ShowRoutingTable()
     {
-        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.TorrentsShowRoutingTable, null); _menu.Forget(global::AetherNetNodeService.Ipc.NodeOp.EventTorrents);
+        _menu.Call(global::AetherNetNodeService.Ipc.NodeOp.TorrentsShowRoutingTable, null); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventTorrents);
     }
 
     /// <summary>Stop listening for what the lab says changed.</summary>
@@ -58,16 +52,6 @@ public sealed class TorrentsLabService : global::System.IDisposable
         {
             case global::AetherNetNodeService.Ipc.NodeOp.EventTorrents: Changed?.Invoke(); break;
         }
-    }
-
-    // What the service last said this holds.
-    private sealed class Shown
-    {
-        public global::Aether.Shared.Services.Lab.TorrentsLabService.TorrentBuild? Built { get; init; }
-        public global::Aether.Shared.Services.Lab.TorrentsLabService.DhtView? Dht { get; init; }
-        public global::Aether.Shared.Services.Lab.TorrentsLabService.TorrentExport? Export { get; init; }
-        public global::Aether.Shared.Services.Lab.TorrentsLabService.MeshIngest? Ingest { get; init; }
-        public global::System.Collections.Generic.IReadOnlyList<global::Aether.Shared.Services.Lab.TorrentsLabService.LogLine> Log { get; init; } = default!;
     }
 
     public record DhtView(string SelfId, int Contacts, string Target, global::Aether.Shared.Services.Lab.TorrentsLabService.RoutingRow[] Closest);
