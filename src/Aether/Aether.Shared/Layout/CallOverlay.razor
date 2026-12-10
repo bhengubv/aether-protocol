@@ -4,6 +4,7 @@
 @implements IDisposable
 @inject Fluxor.IState<CallsState> CallsStore
 @inject Fluxor.IDispatcher Dispatcher
+@inject Microsoft.Extensions.Logging.ILogger<CallOverlay> Log
 
 @*
     The call, full screen, over everything.
@@ -175,7 +176,13 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
 
     protected override void OnInitialized() => CallsStore.StateChanged += OnStateChanged;
 
-    private void OnStateChanged(object? sender, EventArgs e) => OnChanged();
+    // What the call screen heard, so a call that rings with nothing on screen says whether the screen was told.
+    private void OnStateChanged(object? sender, EventArgs e)
+    {
+        Microsoft.Extensions.Logging.LoggerExtensions.LogInformation(Log, "the call screen hears the call is {State}",
+            Calls.Current?.State.ToString() ?? "none");
+        OnChanged();
+    }
 
     /// <summary>
     /// Redraw when something about the call actually changes — NOT on a clock.

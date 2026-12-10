@@ -182,12 +182,14 @@ public static class MauiProgram
 #if DEBUG
         builder.Services.AddBlazorWebViewDeveloperTools();
         builder.Logging.AddDebug();
+#endif
 #if ANDROID
         // AddDebug alone writes to System.Diagnostics.Debug, which on Android goes nowhere. Every
         // LogWarning in the app was invisible on the only platform it runs on — a message that failed
-        // to decrypt said so faithfully, into a void.
+        // to decrypt said so faithfully, into a void. And in Debug only, the release builds on the
+        // phones said nothing at all: AngelDust's call screen stayed blank while the call rang
+        // (2026-12-10), and the app could not say why. Logcat in every build.
         builder.Logging.AddProvider(new Aether.Platforms.Android.LogcatLoggerProvider());
-#endif
 #endif
 
         var app = builder.Build();

@@ -7,6 +7,7 @@
 @inject IServiceCall Line
 @inject IDispatcher Dispatcher
 @inject ILogger<ServicePushes> Log
+@inject IStore Store
 
 @*  What AetherNetService pushes, taken into the app's state.
 
@@ -23,6 +24,21 @@
         Line.Told += OnTold;
         Line.Connected += OnConnected;
         if (Line.IsConnected) ReadAll();
+        _ = SayWhenReadyAsync();
+    }
+
+    // Until the store is ready, what is dispatched waits: a store that never became ready is a screen that never changes.
+    private async Task SayWhenReadyAsync()
+    {
+        try
+        {
+            await Store.Initialized.ConfigureAwait(false);
+            Log.LogInformation("the app's state is ready; AetherNetService is {Reached}", Line.IsConnected ? "reached" : "not reached yet");
+        }
+        catch (Exception ex)
+        {
+            Log.LogWarning(ex, "the app's state did not become ready, so nothing the service says reaches a screen");
+        }
     }
 
     // Reached the service, the first time or again after it went away: what it said before is no longer known to be true.
@@ -47,7 +63,12 @@
 
         try
         {
-            if (ServiceMenu.Read<CallsState>(body) is { } said) Dispatcher.Dispatch(new CallsToldAction(said));
+            if (ServiceMenu.Read<CallsState>(body) is { } said)
+            {
+                Log.LogInformation("AetherNetService says the call is {State}{With}",
+                    said.Current?.State.ToString() ?? "none", said.PeerTag is { Length: > 0 } peer ? $" with {peer}" : "");
+                Dispatcher.Dispatch(new CallsToldAction(said));
+            }
         }
         catch (Exception ex)
         {
