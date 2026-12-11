@@ -508,7 +508,11 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
        Everything else can be brought back with a tap; ending a call is the one thing a person must
        be able to do at the moment they decide to, and hunting for an invisible control to reveal
        another control is not that. */
-    .call-end.away { opacity: 0.001; pointer-events: auto; transform: translateY(12px); }
+    /* Away, only Hang up takes a tap: the rest of the row lets it through to the layer that brings the controls back.
+       The row sits above that layer (z-index 4 against its 3). It sat below it, so a tap on the hidden Hang up only
+       brought the controls back and the call went on until a second tap (PixieDust and AngelDust, 2026-12-11). */
+    .call-end.away { opacity: 0.001; pointer-events: none; transform: translateY(12px); }
+    .call-end.away .cbtn.hang { pointer-events: auto; }
     .call-end.away:active { opacity: 1; }
 
     /* Measured, not guessed: this app has adjusted the picture and shut the camera on a struggling
@@ -546,16 +550,20 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
         background: linear-gradient(to top, rgba(0, 0, 0, 0.82) 0%, rgba(0, 0, 0, 0.5) 42%, transparent 100%);
         pointer-events: none; z-index: 1;
     }
-    .call-screen:has(.call-who.hidden) .call-end,
     .call-screen:has(.call-who.hidden) .call-min,
     .call-weak { z-index: 2; }
+    .call-screen:has(.call-who.hidden) .call-end { z-index: 4; }
     .call-screen:has(.call-who.hidden) .cbtn:not(.hang) {
         background: rgba(18, 18, 20, 0.58); border-color: rgba(255, 255, 255, 0.26); color: #fff;
         backdrop-filter: blur(10px);
         text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
     }
+    /* On, over a picture: a white button with dark ink, the way a call app shows a switch that is on. It was
+       var(--brand), but a button sets --brand to its own ink, which over a picture is white: Speaker and Camera on were
+       white on white once they were on (PixieDust and AngelDust, 2026-12-11). */
     .call-screen:has(.call-who.hidden) .cbtn.on {
-        background: var(--brand); color: #fff; --ink: #fff; --ink-2: #fff; --ink-3: #fff; border-color: var(--brand); color: #fff;
+        background: #fff; border-color: #fff; color: #2c3e50; --ink: #2c3e50; --ink-2: #2c3e50; --ink-3: #2c3e50;
+        text-shadow: none;
     }
 
     /* The minimise chevron sits on the picture too, so it needs its own readability. */
@@ -604,7 +612,6 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
     .call-end.connected .cbtn { flex: 1 1 0; max-width: 84px; padding: 10px 4px; border-radius: 16px; font-size: 0.72rem; }
     .cbtn.hang { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; --ink-2: #fff; }
     /* Away, the row is invisible, and only Hang up still takes a tap. */
-    .call-end.away .cbtn:not(.hang) { pointer-events: none; }
     .cend {
         appearance: none; border: none; border-radius: 999px;
         padding: 16px 30px; font-size: 1rem; font-weight: 700; color: #fff; cursor: pointer;
