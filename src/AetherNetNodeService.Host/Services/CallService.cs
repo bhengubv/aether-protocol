@@ -783,6 +783,7 @@ public sealed class CallService : IDisposable
         if (Interlocked.Increment(ref _videoSendsInFlight) > MaxVideoSendsInFlight)
         {
             Interlocked.Decrement(ref _videoSendsInFlight);
+            Interlocked.Increment(ref _videoDroppedHere);   // counted: a frame thrown away is the picture too big for the link
             return;
         }
 
@@ -824,6 +825,7 @@ public sealed class CallService : IDisposable
             };
 
             await _sender!.SendAsync(packet, remote, cancellationToken).ConfigureAwait(false);
+            Interlocked.Increment(ref _videoOut);
         }
         catch (Exception ex)
         {
@@ -1257,6 +1259,14 @@ public sealed class CallService : IDisposable
             return;
         }
 
+        // And how many of this phone's frames the other phone got, once a second while its picture is arriving.
+        if (packet.Payload is { } r && r.Length > ReportMarker.Length &&
+            Encoding.UTF8.GetString(r, 0, ReportMarker.Length) == ReportMarker)
+        {
+            _ = ReceiveVideoReportAsync(packet.SourceUhid, r);
+            return;
+        }
+
         if (packet.Type is not (PacketType.VoiceSignaling or PacketType.VideoSignaling)) return;
         _ = HandleVoiceAsync(packet);
     }
@@ -1334,6 +1344,7 @@ public sealed class CallService : IDisposable
                 return;
             }
 
+            Interlocked.Increment(ref _videoIn);
             VideoFrameReceived?.Invoke(frame);
             _video?.Play(from, frame);
             return;
@@ -1688,8 +1699,11 @@ public sealed class CallService : IDisposable
 
         var strain = _radio.LinkStrain;
 
-        // Two people on a 1:1 call: this phone's camera and theirs.
-        _video?.SizeToLink(strain, people: 2);
+        // Two people on a 1:1 call: this phone's camera and theirs. The picture is also sized by what was lost: frames
+        // thrown away here or on the link, or not arriving at the other phone. And then a keyframe at once, because
+        // the far side can draw nothing more until it has one.
+        var (lostStrain, keyframe) = WeighVideoDelivery(DateTime.UtcNow);
+        _video?.SizeToLink(Math.Max(strain, lostStrain), people: 2, keyframe);
 
         var wanted = MediaBitrate.Voice(_voiceBitrateBps, strain);
         if (wanted == _voiceBitrateBps) return;
@@ -1700,6 +1714,164 @@ public sealed class CallService : IDisposable
 
     /// <summary>What the voice codec is being asked for. Starts at its best and gives ground last.</summary>
     private int _voiceBitrateBps = MediaBitrate.VoiceCeilingBps;
+
+    // ── how much of the picture arrives ───────────────────────────────────────────────────────────────────────────
+
+    /// <summary>The marker on a report of how many of the other phone's frames arrived here in the last second.</summary>
+    private const string ReportMarker = "VRR1";
+
+    /// <summary>Below this many frames a second, too few were sent to judge what arrived.</summary>
+    internal const int FramesToJudge = 5;
+
+    /// <summary>
+    /// Fewer than this share of what was sent arriving means frames are going missing, whatever the link says. Not
+    /// higher: a second's count on each phone is taken at a different moment, so a healthy call reads a little low.
+    /// </summary>
+    internal const double PoorDelivery = 0.6;
+
+    /// <summary>How long a report from the other phone still describes the call.</summary>
+    internal static readonly TimeSpan ReportFor = TimeSpan.FromSeconds(2.5);
+
+    // This second: frames handed to the radio, thrown away before it, and arrived from the other phone.
+    private int _videoOut;
+    private int _videoDroppedHere;
+    private int _videoIn;
+
+    // The link's own count of frames it threw away, when last looked at; what was sent the second before; and what the
+    // other phone last said arrived, and when.
+    private long _linkDropsSeen;
+    private int _videoOutBefore;
+    private int _theyGot = -1;
+    private long _theyGotTicks;
+
+    // Ten seconds of it, for the log.
+    private int _tallyOut, _tallyDroppedHere, _tallyDroppedOnLink, _tallyIn, _tallyTheyGot, _tallyKeyframes, _tallySeconds;
+
+    /// <summary>
+    /// Once a second: what was sent, thrown away and received; tell the other phone what arrived here; and decide
+    /// whether the picture must shrink and a keyframe go out now.
+    /// </summary>
+    /// <returns>
+    /// The strain lost frames mean (<see cref="AetherNet.Mesh.LinkQuality.DropStrain"/>, or 0), and whether a keyframe is
+    /// wanted.
+    /// </returns>
+    /// <remarks>
+    /// Over a link that keeps order (the Wi-Fi links are TCP) every frame lost is one this phone threw away: here, when
+    /// two sends are already in flight, or in the link's video lane, which empties itself when it backs up. Neither
+    /// counted, and nothing came back from the other phone: AngelDust drew 5 of PixieDust's frames in ten seconds while
+    /// PixieDust went on sending at its top bitrate (2026-12-11). The other phone's count catches what is lost anywhere
+    /// else on the way.
+    /// </remarks>
+    internal (double Strain, bool Keyframe) WeighVideoDelivery(DateTime now)
+    {
+        var sent = Interlocked.Exchange(ref _videoOut, 0);
+        var droppedHere = Interlocked.Exchange(ref _videoDroppedHere, 0);
+        var arrived = Interlocked.Exchange(ref _videoIn, 0);
+
+        var linkDrops = _radio?.LinkDrops ?? 0;
+        var droppedOnLink = linkDrops >= _linkDropsSeen ? (int)Math.Min(linkDrops - _linkDropsSeen, int.MaxValue) : 0;
+        _linkDropsSeen = linkDrops;   // a new link counts from nothing again
+
+        // Their picture is arriving: say how much of it, so their phone can tell whether it is getting through.
+        if (arrived > 0 && PeerTag is { Length: > 0 } peer) _ = TellVideoArrivedAsync(peer, arrived);
+
+        // What they said arrived of ours, against what was sent the second before their count was taken.
+        var theyGot = Interlocked.CompareExchange(ref _theyGot, -1, -1);
+        var fresh = theyGot >= 0 && now.Ticks - Interlocked.Read(ref _theyGotTicks) < ReportFor.Ticks;
+        var poorly = fresh && _videoOutBefore >= FramesToJudge && theyGot < _videoOutBefore * PoorDelivery;
+        _videoOutBefore = sent;
+
+        var lost = droppedHere > 0 || droppedOnLink > 0 || poorly;
+        var keyframe = lost && VideoOn;
+
+        _tallyOut += sent;
+        _tallyDroppedHere += droppedHere;
+        _tallyDroppedOnLink += droppedOnLink;
+        _tallyIn += arrived;
+        if (fresh) _tallyTheyGot += theyGot;
+        if (keyframe) _tallyKeyframes++;
+        if (++_tallySeconds >= 10)
+        {
+            if (_tallyOut + _tallyIn + _tallyDroppedHere + _tallyDroppedOnLink > 0)
+            {
+                _log.LogInformation(
+                    "video, last 10 s: sent {Sent}, thrown away {Here} here and {OnLink} on the link, they got {TheyGot}; received {Arrived}; asked for {Keyframes} keyframes",
+                    _tallyOut, _tallyDroppedHere, _tallyDroppedOnLink, _tallyTheyGot, _tallyIn, _tallyKeyframes);
+            }
+
+            _tallyOut = _tallyDroppedHere = _tallyDroppedOnLink = _tallyIn = _tallyTheyGot = _tallyKeyframes = _tallySeconds = 0;
+        }
+
+        return lost ? (AetherNet.Mesh.LinkQuality.DropStrain, keyframe) : (0, false);
+    }
+
+    /// <summary>Tell the other phone how many of its frames arrived here in the last second. Inside the session.</summary>
+    private async Task TellVideoArrivedAsync(string peerTag, int arrived)
+    {
+        if (_radio is null) return;
+
+        try
+        {
+            var count = (ushort)Math.Clamp(arrived, 0, ushort.MaxValue);
+            var sealedBody = await _signal
+                .EncryptAsync(peerTag, new[] { (byte)(count & 0xFF), (byte)(count >> 8) }, CancellationToken.None)
+                .ConfigureAwait(false);
+
+            var body = AetherNet.Messaging.EncryptedPayloadCodec.Serialize(sealedBody);
+            var payload = new byte[ReportMarker.Length + body.Length];
+            Encoding.UTF8.GetBytes(ReportMarker).CopyTo(payload, 0);
+            body.CopyTo(payload, ReportMarker.Length);
+
+            // VideoSignaling, so it rides the lane that never drops: a report lost with the frames it is about would
+            // say nothing exactly when it matters.
+            await _radio.SendPacketAsync(PacketSerializer.Serialize(new MeshPacket
+            {
+                Type = PacketType.VideoSignaling,
+                SourceUhid = _me.AetherTag,
+                DestinationUhid = peerTag,
+                Ttl = 1,
+                Payload = payload,
+            })).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "video report to {Peer}", peerTag);
+        }
+    }
+
+    /// <summary>The other phone's count of this phone's frames that arrived there in the last second.</summary>
+    private async Task ReceiveVideoReportAsync(string? from, byte[] payload)
+    {
+        if (string.IsNullOrEmpty(from) || Current is not { State: CallState.Connected }) return;
+        if (!string.Equals(PeerTag, from, StringComparison.Ordinal)) return;
+
+        try
+        {
+            var sealedBody = AetherNet.Messaging.EncryptedPayloadCodec.Deserialize(payload.AsSpan(ReportMarker.Length).ToArray());
+            var body = await _signal.DecryptAsync(from, sealedBody).ConfigureAwait(false);
+            if (body.Length < 2) return;
+            TheyGot(body[0] | (body[1] << 8), DateTime.UtcNow);
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "video report from {Peer}", from);
+        }
+    }
+
+    /// <summary>Note what the other phone said arrived of this phone's frames, and when.</summary>
+    internal void TheyGot(int frames, DateTime at)
+    {
+        Interlocked.Exchange(ref _theyGotTicks, at.Ticks);
+        Interlocked.Exchange(ref _theyGot, Math.Max(frames, 0));
+    }
+
+    /// <summary>For a test: frames handed to the radio, and thrown away before it, this second.</summary>
+    internal void CountVideo(int sent, int droppedHere = 0, int arrived = 0)
+    {
+        Interlocked.Add(ref _videoOut, sent);
+        Interlocked.Add(ref _videoDroppedHere, droppedHere);
+        Interlocked.Add(ref _videoIn, arrived);
+    }
 }
 
 /// <summary>Stands in when there is no radio at all, so the Web head can construct the service.</summary>

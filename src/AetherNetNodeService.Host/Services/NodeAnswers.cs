@@ -3190,7 +3190,7 @@ public static class NodeAnswers
                 x.PlayAsked += (from, encodedFrame) => Tell(NodeOp.EventAppVideoPlayAsked, () => new { from, encodedFrame });
                 x.ShowIncomingAsked += () => Tell(NodeOp.EventAppVideoShowIncomingAsked, () => null);
                 x.ShowRemoteAsked += (obj) => Tell(NodeOp.EventAppVideoShowRemoteAsked, () => obj);
-                x.SizeToLinkAsked += (strain, people) => Tell(NodeOp.EventAppVideoSizeToLinkAsked, () => new { strain, people });
+                x.SizeToLinkAsked += (strain, people, keyframe) => Tell(NodeOp.EventAppVideoSizeToLinkAsked, () => new { strain, people, keyframe });
                 x.StartAsked += (obj) => Tell(NodeOp.EventAppVideoStartAsked, () => obj);
                 x.StopAsked += () => Tell(NodeOp.EventAppVideoStopAsked, () => null);
                 x.StopSendingAsked += () => Tell(NodeOp.EventAppVideoStopSendingAsked, () => null);

@@ -372,6 +372,17 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
         }
     }
 
+    /// <inheritdoc />
+    public long LinkDrops
+    {
+        get
+        {
+            foreach (var r in Candidates())
+                if (r.IsLinked) return r.Quality.Dropped;
+            return 0;
+        }
+    }
+
     public bool IsLinked => _order.Any(r => r.IsLinked);
 
     /// <summary>

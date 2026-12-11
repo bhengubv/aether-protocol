@@ -158,6 +158,12 @@ public interface IVideoIo
     /// </remarks>
     void SizeToLink(double strain, int people) { }
 
+    /// <summary>
+    /// <see cref="SizeToLink(double, int)"/>, and whether the next picture must be a keyframe: frames this phone sent
+    /// were thrown away, and the far side can draw nothing more until it has one.
+    /// </summary>
+    void SizeToLink(double strain, int people, bool keyframe) => SizeToLink(strain, people);
+
     /// <summary>What the encoder is producing right now, or 0 when it is not running.</summary>
     int BitrateBps => 0;
 

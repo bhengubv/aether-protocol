@@ -45,6 +45,45 @@ public sealed class LinkQuality
     private readonly object _gate = new();
 
     /// <summary>
+    /// How long a dropped frame keeps the strain up. Long enough for the next once-a-second sizing to see it, short
+    /// enough that one bad moment halves the picture once rather than every second for the whole window.
+    /// </summary>
+    public static readonly TimeSpan DropMemory = TimeSpan.FromSeconds(1.5);
+
+    /// <summary>
+    /// The strain a dropped frame means: enough for the picture to halve (MediaBitrate.Video halves at 0.6), not
+    /// enough to touch the voice, which gives way only from 0.75.
+    /// </summary>
+    public const double DropStrain = 0.6;
+
+    private DateTimeOffset _lastDropAt = DateTimeOffset.MinValue;
+    private long _dropped;
+
+    /// <summary>Every frame this link has thrown away rather than sent, since it was made.</summary>
+    public long Dropped
+    {
+        get { lock (_gate) return _dropped; }
+    }
+
+    /// <summary>
+    /// Frames thrown away before they were sent: a lane that had to be emptied because the link could not keep up.
+    /// </summary>
+    /// <remarks>
+    /// The strain used to be built only from sends that happened, so frames the link discarded to stay current never
+    /// counted: the picture lost all but 5 frames in ten seconds while its bitrate stayed at the top, because every
+    /// write that did happen looked fine (PixieDust to AngelDust, 2026-12-11).
+    /// </remarks>
+    public void RecordDropped(int frames, DateTimeOffset? now = null)
+    {
+        if (frames <= 0) return;
+        lock (_gate)
+        {
+            _dropped += frames;
+            _lastDropAt = now ?? DateTimeOffset.UtcNow;
+        }
+    }
+
+    /// <summary>
     /// Record one send: how big it was, how long the radio took to accept it, and whether it went.
     /// </summary>
     public void Record(int bytes, TimeSpan took, bool sent, DateTimeOffset? now = null)
@@ -114,7 +153,7 @@ public sealed class LinkQuality
         lock (_gate)
         {
             Trim(at);
-            if (_samples.Count < EnoughSamples) return 0;
+            if (_samples.Count < EnoughSamples) return at - _lastDropAt < DropMemory ? DropStrain : 0;
 
             var refused = 0;
             double slowest = 0, total = 0;
@@ -134,7 +173,10 @@ public sealed class LinkQuality
             var average = total / _samples.Count;
             var latencyPart = Math.Clamp((average - 33) / 100, 0, 1);
 
-            return Math.Clamp(Math.Max(refusalPart, latencyPart * 0.9), 0, 1);
+            // A frame thrown away a moment ago: the link is not carrying what it is given, however the sends look.
+            var droppedPart = at - _lastDropAt < DropMemory ? DropStrain : 0;
+
+            return Math.Clamp(Math.Max(Math.Max(refusalPart, latencyPart * 0.9), droppedPart), 0, 1);
         }
     }
 

@@ -534,6 +534,13 @@ public sealed class WebVideoIo : IVideoIo, IAsyncDisposable
     private volatile int _bitrateBps;
 
     /// <inheritdoc />
+    public void Keyframe()
+    {
+        if (_disposed || !CaptureStates.IsOn(_capture)) return;
+        PostToPage(m => m.InvokeVoidAsync("keyframeNow").AsTask());
+    }
+
+    /// <inheritdoc />
     public int BitrateBps => CaptureStates.IsOn(_capture) ? (_bitrateBps > 0 ? _bitrateBps : MediaBitrate.VideoStartBps) : 0;
 
     /// <inheritdoc />

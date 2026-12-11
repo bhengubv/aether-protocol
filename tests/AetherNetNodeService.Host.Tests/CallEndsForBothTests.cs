@@ -94,6 +94,100 @@ public sealed class CallEndsForBothTests
         Assert.Equal(before, told);
     }
 
+    // ── how much of the picture arrives ──────────────────────────────────────
+
+    private static readonly DateTime Now = new(2026, 12, 11, 15, 20, 0, DateTimeKind.Utc);
+
+    [Fact]
+    public void Frames_the_link_threw_away_shrink_the_picture()
+    {
+        var phone = new Phone("AAAAA-11111");
+        Assert.Equal((0, false), phone.Calls.WeighVideoDelivery(Now));
+
+        phone.Radio.LinkDrops = 7;
+
+        var (strain, _) = phone.Calls.WeighVideoDelivery(Now.AddSeconds(1));
+        Assert.Equal(AetherNet.Mesh.LinkQuality.DropStrain, strain);
+        Assert.Equal((0, false), phone.Calls.WeighVideoDelivery(Now.AddSeconds(2)));   // nothing new thrown away
+    }
+
+    [Fact]
+    public void Frames_thrown_away_before_the_radio_shrink_the_picture_too()
+    {
+        var phone = new Phone("AAAAA-11111");
+        phone.Calls.CountVideo(sent: 13, droppedHere: 2);
+
+        Assert.Equal(AetherNet.Mesh.LinkQuality.DropStrain, phone.Calls.WeighVideoDelivery(Now).Strain);
+    }
+
+    /// <summary>
+    /// What the other phone says arrived, against what was sent: AngelDust drew 5 of PixieDust's frames in ten seconds
+    /// while PixieDust stayed at its top bitrate (2026-12-11).
+    /// </summary>
+    [Fact]
+    public void Far_fewer_frames_arriving_than_were_sent_shrinks_the_picture()
+    {
+        var phone = new Phone("AAAAA-11111");
+        phone.Calls.CountVideo(sent: 15);
+        phone.Calls.WeighVideoDelivery(Now);            // the second their count is about
+
+        phone.Calls.TheyGot(2, Now.AddSeconds(1));
+
+        Assert.Equal(AetherNet.Mesh.LinkQuality.DropStrain, phone.Calls.WeighVideoDelivery(Now.AddSeconds(1)).Strain);
+    }
+
+    [Fact]
+    public void A_call_whose_frames_arrive_asks_for_nothing()
+    {
+        var phone = new Phone("AAAAA-11111");
+        phone.Calls.CountVideo(sent: 15);
+        phone.Calls.WeighVideoDelivery(Now);
+        phone.Calls.TheyGot(14, Now.AddSeconds(1));
+
+        Assert.Equal((0, false), phone.Calls.WeighVideoDelivery(Now.AddSeconds(1)));
+    }
+
+    [Fact]
+    public void An_old_report_says_nothing_about_the_call_now()
+    {
+        var phone = new Phone("AAAAA-11111");
+        phone.Calls.CountVideo(sent: 15);
+        phone.Calls.WeighVideoDelivery(Now);
+        phone.Calls.TheyGot(0, Now);
+
+        Assert.Equal((0, false), phone.Calls.WeighVideoDelivery(Now + CallService.ReportFor + TimeSpan.FromSeconds(1)));
+    }
+
+    /// <summary>With the camera on, frames lost mean a keyframe now: the far side can draw nothing until it has one.</summary>
+    [Fact]
+    public async Task With_the_camera_on_frames_lost_ask_for_a_keyframe_at_once()
+    {
+        var p = new Pair();
+        await p.ConnectAsync();
+        Assert.True(await p.A.Calls.SetVideoAsync(true));
+
+        p.A.Radio.LinkDrops = 7;
+
+        Assert.Equal((AetherNet.Mesh.LinkQuality.DropStrain, true), p.A.Calls.WeighVideoDelivery(DateTime.UtcNow));
+    }
+
+    /// <summary>The phone whose picture is arriving tells the other how much of it, once a second, inside the session.</summary>
+    [Fact]
+    public async Task The_phone_receiving_a_picture_tells_the_other_how_much_arrived()
+    {
+        var p = new Pair();
+        await p.ConnectAsync();
+        p.A.Calls.CountVideo(sent: 15);
+        p.A.Calls.WeighVideoDelivery(DateTime.UtcNow);
+
+        p.B.Calls.CountVideo(sent: 0, arrived: 3);
+        p.B.Calls.WeighVideoDelivery(DateTime.UtcNow);
+        await Pair.Settle();
+
+        // A heard B's count, and finds three of fifteen far too few.
+        Assert.Equal(AetherNet.Mesh.LinkQuality.DropStrain, p.A.Calls.WeighVideoDelivery(DateTime.UtcNow).Strain);
+    }
+
     // ── each phone keeps the whole call ──────────────────────────────────────
 
     [Fact]

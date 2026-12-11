@@ -156,6 +156,12 @@ public interface IVideoIo
     /// </remarks>
     void SizeToLink(double strain, int people) { }
 
+    /// <summary>
+    /// Make the next picture a keyframe: frames this phone sent were thrown away, and the far side can draw nothing
+    /// more until it has one. It would otherwise wait for the next one due, up to two seconds of nothing.
+    /// </summary>
+    void Keyframe() { }
+
     /// <summary>What the encoder is producing right now, or 0 when it is not running.</summary>
     int BitrateBps => 0;
 

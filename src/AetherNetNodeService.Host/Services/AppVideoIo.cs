@@ -33,8 +33,8 @@ public sealed class AppVideoIo : IVideoIo
     /// <summary>A picture from the far end for the app to draw: who it is from, and the encoded frame.</summary>
     public delegate void FrameToShow(string from, byte[] encodedFrame);
 
-    /// <summary>How hard the link is working, and how many cameras share it.</summary>
-    public delegate void LinkToFit(double strain, int people);
+    /// <summary>How hard the link is working, how many cameras share it, and whether a keyframe is wanted now.</summary>
+    public delegate void LinkToFit(double strain, int people, bool keyframe);
 
     /// <summary>How far to turn one person's picture, and the proportions they sent it in.</summary>
     public delegate void PictureToTurn(string who, int degrees, int videoWidth, int videoHeight);
@@ -220,7 +220,10 @@ public sealed class AppVideoIo : IVideoIo
     public void SwitchCamera() => SwitchCameraAsked?.Invoke();
 
     /// <inheritdoc />
-    public void SizeToLink(double strain, int people) => SizeToLinkAsked?.Invoke(strain, people);
+    public void SizeToLink(double strain, int people) => SizeToLink(strain, people, keyframe: false);
+
+    /// <inheritdoc />
+    public void SizeToLink(double strain, int people, bool keyframe) => SizeToLinkAsked?.Invoke(strain, people, keyframe);
 
     /// <inheritdoc />
     public void SetRemoteRotation(string who, int degrees, int videoWidth, int videoHeight)

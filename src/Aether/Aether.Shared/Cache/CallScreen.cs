@@ -129,6 +129,9 @@ public sealed class CallScreen
                 {
                     var link = Read<Link>(body);
                     _video.SizeToLink(link.Strain, link.People);
+
+                    // Frames this phone sent were thrown away: the far side can draw nothing more until a keyframe.
+                    if (link.Keyframe) _video.Keyframe();
                     break;
                 }
 
@@ -199,7 +202,7 @@ public sealed class CallScreen
 
     private sealed record Picture(string From, byte[] EncodedFrame);
 
-    private sealed record Link(double Strain, int People);
+    private sealed record Link(double Strain, int People, bool Keyframe = false);
 
     private sealed record Turn(string Who, int Degrees, int VideoWidth, int VideoHeight);
 }

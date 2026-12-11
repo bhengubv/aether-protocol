@@ -55,6 +55,12 @@ public interface IRadioMesh
     double LinkStrain => 0;
 
     /// <summary>
+    /// How many frames the carrying link has thrown away rather than sent, since it was made: a call watches it rise
+    /// to ask its camera for a fresh picture at once, rather than leave the far side waiting for the next one.
+    /// </summary>
+    long LinkDrops => 0;
+
+    /// <summary>
     /// Roughly what the radio currently carrying traffic can move, in bits per second — 0 when
     /// nothing is linked or the radio will not say.
     ///

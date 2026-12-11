@@ -39,6 +39,9 @@ public sealed class FakeRadioMesh : IRadioMesh
 
     /// <summary>What the fake radio claims to carry. Tests set it to size the codec.</summary>
     public long LinkBandwidthBps { get; set; }
+
+    /// <summary>Frames the fake link has thrown away. Tests raise it as a backed-up lane would.</summary>
+    public long LinkDrops { get; set; }
     public bool IsSupported => true;
     public bool IsLinked { get; private set; }
 

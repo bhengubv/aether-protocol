@@ -670,6 +670,12 @@ export function sizeToLink(bitrate) {
 
 export function bitrateBps() { return session ? session.bitrate : 0; }
 
+// The next picture is a keyframe: frames this phone sent were thrown away, and the far side can draw nothing more until
+// it has one. Without this it waited for the next one due, up to two seconds.
+export function keyframeNow() {
+    if (session && !session.stopped) session.lastKeyAt = 0;
+}
+
 export async function switchCamera() {
     const s = session;
     if (!s) return false;

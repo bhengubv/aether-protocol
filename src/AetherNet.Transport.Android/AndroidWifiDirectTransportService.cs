@@ -1196,6 +1196,11 @@ public sealed class AndroidWifiDirectTransportService
                     var dropped = 0;
                     while (queue.TryDequeue(out _)) dropped++;
                     L($"▶ video backed up — dropped {dropped} frames to the next keyframe");
+
+                    // And counted as strain, so the picture is made smaller, and seen by the call, so it asks the camera
+                    // for that keyframe now. Neither happened: the lane emptied itself again and again while the bitrate
+                    // stayed at the top (PixieDust to AngelDust, 2026-12-11).
+                    Quality.RecordDropped(dropped);
                 }
             }
             else

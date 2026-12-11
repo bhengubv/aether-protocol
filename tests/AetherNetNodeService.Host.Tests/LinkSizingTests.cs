@@ -112,4 +112,43 @@ public class LinkSizingTests
         Assert.Equal(0, was.Strain(T0.AddMinutes(1)));
     }
 
+    // ── frames thrown away count ───────────────────────────────────────────
+
+    /// <summary>
+    /// A lane emptied because the link could not keep up is the link failing, however quick the sends that did happen
+    /// were. Counted only from sends, the picture lost all but 5 frames in ten seconds at its top bitrate (2026-12-11).
+    /// </summary>
+    [Fact]
+    public void Frames_thrown_away_strain_the_link_enough_to_halve_the_picture()
+    {
+        var fine = Sending(frames: 20, bytes: 4000, ms: 5);
+        Assert.True(fine.Strain(T0.AddMilliseconds(400)) < 0.1, "quick sends on their own are a comfortable link");
+
+        fine.RecordDropped(7, T0.AddMilliseconds(400));
+
+        Assert.Equal(LinkQuality.DropStrain, fine.Strain(T0.AddMilliseconds(500)));
+        Assert.True(MediaBitrate.Video(1_200_000, fine.Strain(T0.AddMilliseconds(500))) <= 600_000, "and the picture halves");
+        Assert.True(LinkQuality.DropStrain < 0.75, "but the voice, which gives way from 0.75, is left alone");
+        Assert.Equal(7, fine.Dropped);
+    }
+
+    /// <summary>One bad moment halves the picture once, not every second for as long as the window remembers it.</summary>
+    [Fact]
+    public void A_drop_is_forgotten_soon_after()
+    {
+        var link = Sending(frames: 20, bytes: 4000, ms: 5);
+        link.RecordDropped(3, T0.AddMilliseconds(400));
+
+        Assert.True(link.Strain(T0.AddMilliseconds(400) + LinkQuality.DropMemory + TimeSpan.FromMilliseconds(100)) < 0.1);
+        Assert.Equal(3, link.Dropped);
+    }
+
+    [Fact]
+    public void A_drop_on_a_link_that_has_carried_too_little_to_judge_still_counts()
+    {
+        var quiet = new LinkQuality();
+        quiet.RecordDropped(7, T0);
+
+        Assert.Equal(LinkQuality.DropStrain, quiet.Strain(T0.AddMilliseconds(10)));
+    }
 }
