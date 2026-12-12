@@ -27,21 +27,37 @@ public class LinkPlumbingTests
     // ── Order: speech first, always ──────────────────────────────────────────
 
     [Fact]
-    public void Speech_leaves_before_anything_that_was_queued_earlier()
+    public void Speech_leaves_before_anything_that_was_queued_earlier_but_the_calls_control()
     {
         var link = Link();
 
-        // Queued in the worst possible order: a file, then a picture, then a syllable.
+        // Queued in the worst possible order: a file, then a picture, then a syllable, then the goodbye.
         link.Enqueue([1], SendLane.Bulk);
         link.Enqueue([2], SendLane.Interactive);
         link.Enqueue([3], SendLane.Video);
         link.Enqueue([4], SendLane.RealTime);
+        link.Enqueue([5], SendLane.Control);
 
+        Assert.Equal([5], link.NextFrame());       // the call's control
         Assert.Equal([4], link.NextFrame());       // speech
         Assert.Equal([3], link.NextFrame());       // then the picture
         Assert.Equal([2], link.NextFrame());       // then what somebody is waiting on
         Assert.Equal([1], link.NextFrame());       // then the file
         Assert.Null(link.NextFrame());
+    }
+
+    /// <summary>
+    /// Every lane has a queue on a link. The queues were written out as four, and a fifth lane, the call's control, would
+    /// have put bulk past the end of them.
+    /// </summary>
+    [Fact]
+    public void A_link_has_a_queue_for_every_lane()
+    {
+        var link = Link();
+
+        Assert.Equal(PacketPriority.Lanes, link.Lanes.Length);
+        foreach (var lane in Enum.GetValues<SendLane>())
+            Assert.Equal(0, link.Enqueue([1], lane));
     }
 
     [Fact]
@@ -61,18 +77,29 @@ public class LinkPlumbingTests
     // ── Bounds: what may be thrown away, and what may never be ───────────────
 
     [Fact]
-    public void Speech_is_never_thrown_away()
+    public void Speech_keeps_its_newest_two_hundred_milliseconds()
     {
         var link = Link();
 
-        // The real-time lane is unbounded on purpose: voice frames are 149 to 391 bytes, fifty a
-        // second, and there is nothing to gain by discarding a syllable somebody is waiting to hear.
+        // The real-time lane was unbounded on purpose: voice frames are 149 to 391 bytes, fifty a second. Over a link
+        // that stalled, seven seconds of them queued and were played seconds late once it came back (PixieDust and
+        // AngelDust over Wi-Fi Aware, 2026-12-12). A syllable older than the far side holds is no use to anyone.
+        var dropped = 0;
         for (var i = 0; i < 5000; i++)
-            Assert.Equal(0, link.Enqueue([(byte)i], SendLane.RealTime));
+            dropped += link.Enqueue([(byte)i], SendLane.RealTime);
 
         var kept = 0;
         while (link.NextFrame() is not null) kept++;
-        Assert.Equal(5000, kept);
+        Assert.Equal(PacketPriority.SpeechDepth, kept);
+        Assert.Equal(5000 - PacketPriority.SpeechDepth, dropped);
+    }
+
+    [Fact]
+    public void A_calls_control_is_never_thrown_away()
+    {
+        var link = Link();
+        for (var i = 0; i < 500; i++)
+            Assert.Equal(0, link.Enqueue([(byte)i], SendLane.Control));
     }
 
     [Fact]
@@ -146,12 +173,13 @@ public class LinkPlumbingTests
 
         // The whole reason video has its own lane: the picture gives way first so the voice does not
         // have to. If a video overflow could take a syllable with it, the lane split bought nothing.
-        for (var i = 0; i < 20; i++) link.Enqueue([(byte)i], SendLane.RealTime);
+        // As much speech as its own lane keeps (PacketPriority.SpeechDepth), so only the video can take any.
+        for (var i = 0; i < PacketPriority.SpeechDepth; i++) link.Enqueue([(byte)i], SendLane.RealTime);
         for (var i = 0; i < MeshLink.VideoDepth + 5; i++) link.Enqueue(Frame(4500), SendLane.Video);
 
         var speech = 0;
         while (link.NextFrame() is { } f && f.Length == 1) speech++;
-        Assert.Equal(20, speech);
+        Assert.Equal(PacketPriority.SpeechDepth, speech);
     }
 
     [Fact]

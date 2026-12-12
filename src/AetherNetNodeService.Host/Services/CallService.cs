@@ -53,10 +53,19 @@ public sealed class CallService : IDisposable
     private DateTime? _startedAt;
     private readonly ILogger _log;
 
+    /// <summary>Where the call service's own parts write, so the voice service's account of a goodbye is heard too.</summary>
+    private readonly ILoggerFactory _loggers;
+
     private IVoiceCallService? _voice;
     private EncryptedMeshSender? _sender;
     private OpusVoiceCodec? _codec;
     private uint _sequence;
+
+    /// <summary>The other person's voice between the radio and the speaker, for the call in progress (<see cref="VoicePlayout"/>).</summary>
+    private VoicePlayout? _playout;
+
+    /// <summary>How many of their frames had been let go as too late to hear when that was last said.</summary>
+    private long _letGoSaid;
 
     /// <summary>
     /// Frames waiting to go out, and the single task draining them.
@@ -117,7 +126,8 @@ public sealed class CallService : IDisposable
         if (_video is not null) _video.PresenceChanged += Raise;
         _fastRadio = fastRadio;
         _radio = radio;
-        _log = (loggerFactory ?? NullLoggerFactory.Instance).CreateLogger<CallService>();
+        _loggers = loggerFactory ?? NullLoggerFactory.Instance;
+        _log = _loggers.CreateLogger<CallService>();
 
         if (_radio is not null) _radio.PacketReceived += OnPacket;
         if (_radio is not null) _radio.Changed += OnLinkChanged;
@@ -1005,6 +1015,11 @@ public sealed class CallService : IDisposable
         _codec?.Dispose();
         _codec = new OpusVoiceCodec(bitrateBps: bitrate);
 
+        // Their voice is played from its own task, never on the radio's thread (VoicePlayout says why).
+        if (Interlocked.Exchange(ref _playout, null) is { } stale) await stale.DisposeAsync().ConfigureAwait(false);
+        _letGoSaid = 0;
+        _playout = new VoicePlayout(frame => _codec?.Decode(frame.EncodedPayload), _audio.Play);
+
         // Say which of two very different situations this is. Below the floor the bitrate has been
         // clamped UP — the encoder is being asked for more than the link can move — and the audio
         // will not arrive. That reads identically to a dead microphone in the log unless it is named
@@ -1099,6 +1114,7 @@ public sealed class CallService : IDisposable
             // Once a second, with the audio loop already awake — the picture is sized here rather than
             // on its own timer because this is the thread that knows whether frames are getting out.
             SizeMediaToLink();
+            ReportVoiceIn();
 
             if (sent == 0 && failed == 0) return;
             // How long a frame takes to hand to the radio is the whole story: fifty a second means
@@ -1146,20 +1162,29 @@ public sealed class CallService : IDisposable
         Report();
     }
 
+    /// <summary>
+    /// A frame of their voice off the radio: handed to the player and returned at once. This runs on the thread that
+    /// reads the radio, and decoding and writing the speaker here held that thread for as long as the speaker was full,
+    /// with everything else on the connection behind it (<see cref="VoicePlayout"/>).
+    /// </summary>
     private void OnFrameReceived(object? sender, VoiceFrame frame)
     {
         if (Current is not { State: CallState.Connected } session || session.Id != frame.CallId) return;
         Interlocked.Exchange(ref _lastHeardTicks, DateTime.UtcNow.Ticks);   // they are still here
-        if (_codec is null) return;
+        _playout?.Push(frame);
+    }
 
-        try
-        {
-            _audio.Play(_codec.Decode(frame.EncodedPayload));
-        }
-        catch (Exception ex)
-        {
-            _log.LogDebug(ex, "decoding a voice frame");
-        }
+    /// <summary>Once a second, when any of their speech arrived too late to hear and was let go, say how much.</summary>
+    private void ReportVoiceIn()
+    {
+        if (_playout is not { } playout) return;
+
+        var letGo = playout.LetGo;
+        var fresh = letGo - _letGoSaid;
+        if (fresh <= 0) return;
+
+        _letGoSaid = letGo;
+        T($"audio in: {fresh} frames too late to hear let go ({playout.Played} played, {letGo} let go this call)");
     }
 
     // ── The wire ──────────────────────────────────────────────────────────────
@@ -1181,7 +1206,10 @@ public sealed class CallService : IDisposable
             : new NullMeshSender(_me.AetherTag);
 
         _sender = new EncryptedMeshSender(radioSender, _signal, T);
-        var voice = new VoiceCallService(_sender, new RoutingService(_sender));
+
+        // With a logger: it says whether the other phone heard the goodbye and how many times it was said, which went
+        // nowhere while two calls over Wi-Fi Aware stayed up on the far phone after this one hung up (2026-12-12).
+        var voice = new VoiceCallService(_sender, new RoutingService(_sender), logger: _loggers.CreateLogger<VoiceCallService>());
 
         voice.IncomingCall += OnIncomingCall;
         voice.CallConnected += OnCallConnected;
@@ -1623,6 +1651,14 @@ public sealed class CallService : IDisposable
         _outgoing = null;
         _pump = null;
 
+        // The player stops before the decoder it plays through goes.
+        if (Interlocked.Exchange(ref _playout, null) is { } playout)
+        {
+            var letGo = playout.LetGo;
+            if (letGo > 0) T($"audio in: {playout.Played} frames played, {letGo} let go as too late to hear");
+            await playout.DisposeAsync().ConfigureAwait(false);
+        }
+
         _codec?.Dispose();
         _codec = null;
 
@@ -1672,6 +1708,11 @@ public sealed class CallService : IDisposable
         if (_video is not null) _video.CaptureChanged -= OnCaptureChanged;
         if (_video is not null) _video.PresenceChanged -= Raise;
         _audio.FrameCaptured -= OnMicrophoneFrame;
+
+        // The player first, as in EndAsync: it decodes through the codec about to go. Its stop waits two seconds at most.
+        if (Interlocked.Exchange(ref _playout, null) is { } playout)
+            playout.DisposeAsync().AsTask().GetAwaiter().GetResult();
+
         _codec?.Dispose();
     }
 
@@ -1703,7 +1744,17 @@ public sealed class CallService : IDisposable
         // thrown away here or on the link, or not arriving at the other phone. And then a keyframe at once, because
         // the far side can draw nothing more until it has one.
         var (lostStrain, keyframe) = WeighVideoDelivery(DateTime.UtcNow);
-        _video?.SizeToLink(Math.Max(strain, lostStrain), people: 2, keyframe);
+        var sized = Math.Max(strain, lostStrain);
+        _video?.SizeToLink(sized, people: 2, keyframe);
+
+        // Each second the picture is told to give way, say why: the link's own strain, and what was lost. A camera that
+        // turned itself off two seconds into a call over Wi-Fi Aware left nothing to say which of them did it
+        // (PixieDust, 2026-12-12). The app says what bitrate that came to, and when it turns the camera off.
+        if (VideoOn && sized > 0)
+        {
+            _log.LogInformation("video sized to strain {Sized:0.00}: the link {Link:0.00}{Lost}{Keyframe}",
+                sized, strain, _lastLoss is { } lost ? $", lost {lost}" : "", keyframe ? ", a keyframe asked for" : "");
+        }
 
         var wanted = MediaBitrate.Voice(_voiceBitrateBps, strain);
         if (wanted == _voiceBitrateBps) return;
@@ -1714,6 +1765,9 @@ public sealed class CallService : IDisposable
 
     /// <summary>What the voice codec is being asked for. Starts at its best and gives ground last.</summary>
     private int _voiceBitrateBps = MediaBitrate.VoiceCeilingBps;
+
+    /// <summary>What the last second lost of the picture, in words, or null when it lost nothing.</summary>
+    private string? _lastLoss;
 
     // ── how much of the picture arrives ───────────────────────────────────────────────────────────────────────────
 
@@ -1779,10 +1833,19 @@ public sealed class CallService : IDisposable
         var theyGot = Interlocked.CompareExchange(ref _theyGot, -1, -1);
         var fresh = theyGot >= 0 && now.Ticks - Interlocked.Read(ref _theyGotTicks) < ReportFor.Ticks;
         var poorly = fresh && _videoOutBefore >= FramesToJudge && theyGot < _videoOutBefore * PoorDelivery;
+        var sentBefore = _videoOutBefore;
         _videoOutBefore = sent;
 
         var lost = droppedHere > 0 || droppedOnLink > 0 || poorly;
         var keyframe = lost && VideoOn;
+
+        // What was lost this second, in words, for the line that says why the picture was made smaller.
+        _lastLoss = !lost ? null : string.Join(", ", new[]
+        {
+            droppedHere > 0 ? $"{droppedHere} thrown away here" : null,
+            droppedOnLink > 0 ? $"{droppedOnLink} thrown away on the link" : null,
+            poorly ? $"they got {theyGot} of {sentBefore}" : null,
+        }.Where(part => part is not null));
 
         _tallyOut += sent;
         _tallyDroppedHere += droppedHere;

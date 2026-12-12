@@ -78,6 +78,20 @@ public sealed class EncryptedMeshSender : IMeshSender
     }
 
     /// <summary>
+    /// Each copy sealed on its own as the route asks for it: a message the session opened once does not open again, so
+    /// the same sealed bytes over two radios would reach the other phone as one message and one broken session.
+    /// </summary>
+    public Task<int> SendOverEveryRouteAsync(
+        string toUhid, Func<CancellationToken, Task<MeshPacket?>> packetFor, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(packetFor);
+        return _inner.SendOverEveryRouteAsync(
+            toUhid,
+            async c => await packetFor(c).ConfigureAwait(false) is { } packet ? await SealAsync(packet, c).ConfigureAwait(false) : null,
+            cancellationToken);
+    }
+
+    /// <summary>
     /// Seal the payload for the packet's destination, or return null to drop it.
     ///
     /// <para>

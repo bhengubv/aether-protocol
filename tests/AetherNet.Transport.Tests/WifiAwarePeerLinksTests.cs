@@ -122,4 +122,57 @@ public class WifiAwarePeerLinksTests
         Assert.Contains(b, closed);
         Assert.True(links.IsEmpty);
     }
+
+    // ── One data path per pair of phones ─────────────────────────────────────
+
+    /// <summary>
+    /// A peer linked already, over the path the other way round, needs no second one.
+    /// </summary>
+    /// <remarks>
+    /// The second never came up on these phones: PixieDust asked for its half every thirty seconds and timed out, while
+    /// AngelDust's half came up and had every connection over it refused, all while the first path carried the call
+    /// (2026-12-12).
+    /// </remarks>
+    [Fact]
+    public void A_peer_linked_already_needs_no_second_path()
+    {
+        var links = new WifiAwarePeerLinks<Connection>();
+        links.Set(Peer, new Connection("first"));
+
+        Assert.False(links.NeedsPath(Peer));
+    }
+
+    [Fact]
+    public void A_peer_not_linked_needs_a_path()
+    {
+        var links = new WifiAwarePeerLinks<Connection>();
+        links.Set("ERID-OTHER", new Connection("someone else"));
+
+        Assert.True(links.NeedsPath(Peer));
+    }
+
+    /// <summary>A peer that gave no address is asked for as before: there is nothing to look it up by.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    public void A_peer_that_gave_no_address_is_asked_for_as_before(string? address)
+    {
+        var links = new WifiAwarePeerLinks<Connection>();
+        links.Set(Peer, new Connection("first"));
+
+        Assert.True(links.NeedsPath(address));
+    }
+
+    /// <summary>Once its link ends, a peer needs a path again.</summary>
+    [Fact]
+    public void A_peer_whose_link_ended_needs_a_path_again()
+    {
+        var links = new WifiAwarePeerLinks<Connection>();
+        var only = new Connection("only");
+        links.Set(Peer, only);
+
+        Assert.True(links.RemoveIfCurrent(Peer, only));
+
+        Assert.True(links.NeedsPath(Peer));
+    }
 }

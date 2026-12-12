@@ -154,7 +154,7 @@ public sealed class VoiceCallService : IVoiceCallService
                 ToUhid = remote,
                 Reason = reason,
             };
-            await SendSignalingAsync(session, goodbye, cancellationToken).ConfigureAwait(false);
+            await SayGoodbyeAsync(session, goodbye, cancellationToken).ConfigureAwait(false);
             _ = SayGoodbyeAgainAsync(session, goodbye);
         }
 
@@ -319,6 +319,49 @@ public sealed class VoiceCallService : IVoiceCallService
     }
 
     /// <summary>
+    /// The goodbye, over every route that reaches the other phone, each copy made on its own; the ordinary way when no
+    /// route reaches them directly or the sender cannot tell its routes apart.
+    /// </summary>
+    /// <remarks>
+    /// It went the ordinary way only, over the one radio carrying the call. Over Wi-Fi Aware that radio stalled, the
+    /// goodbye and every repeat of it waited there, and the other phone stayed in a call this one had left (PixieDust and
+    /// AngelDust, 2026-12-12). A goodbye heard twice is still one goodbye, so the copies cost nothing.
+    /// </remarks>
+    private async Task<bool> SayGoodbyeAsync(VoiceCallSession session, VoiceSignalingMessage goodbye, CancellationToken cancellationToken)
+    {
+        var remote = string.Equals(goodbye.FromUhid, session.CallerUhid, StringComparison.Ordinal)
+            ? session.CalleeUhid
+            : session.CallerUhid;
+
+        if (!string.IsNullOrEmpty(remote))
+        {
+            var payload = JsonSerializer.SerializeToUtf8Bytes(goodbye, JsonOptions);
+            MeshPacket Copy() => new()
+            {
+                Type = PacketType.VoiceSignaling,
+                SourceUhid = _sender.LocalUhid,
+                DestinationUhid = remote,
+                Ttl = ProtocolConstants.DefaultTtl,
+                Priority = 32,
+                Payload = payload,
+            };
+
+            var routes = await _sender
+                .SendOverEveryRouteAsync(remote, _ => Task.FromResult<MeshPacket?>(Copy()), cancellationToken)
+                .ConfigureAwait(false);
+
+            if (routes > 0)
+            {
+                _logger.LogInformation("Voice call {Id}: goodbye over {Routes} route(s)", goodbye.CallId, routes);
+                await _incentives.RecordRelayAsync(_sender.LocalUhid, Copy(), cancellationToken).ConfigureAwait(false);
+                return true;
+            }
+        }
+
+        return await SendSignalingAsync(session, goodbye, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// The goodbye, said again after each of <see cref="GoodbyeAgainAfter"/> until the other phone confirms it, and
     /// counted either way, so a call that ended on one side only says how many times it was told.
     /// </summary>
@@ -333,7 +376,7 @@ public sealed class VoiceCallService : IVoiceCallService
             {
                 if (await Task.WhenAny(heard.Task, Task.Delay(wait)).ConfigureAwait(false) == heard.Task) break;
                 said++;
-                await SendSignalingAsync(session, goodbye, CancellationToken.None).ConfigureAwait(false);
+                await SayGoodbyeAsync(session, goodbye, CancellationToken.None).ConfigureAwait(false);
             }
 
             if (heard.Task.IsCompleted || await Task.WhenAny(heard.Task, Task.Delay(TimeSpan.FromSeconds(2))).ConfigureAwait(false) == heard.Task)

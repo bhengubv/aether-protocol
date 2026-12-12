@@ -521,11 +521,23 @@ public sealed class WebVideoIo : IVideoIo, IAsyncDisposable
     {
         if (_disposed || !CaptureStates.IsOn(_capture)) return;
 
-        var wanted = MediaBitrate.Video(BitrateBps, strain, people);
+        var current = BitrateBps;
+        var wanted = MediaBitrate.Video(current, strain, people);
 
         // Below the floor there is no picture worth the bytes, and one that is unwatchable still
-        // crowds out the voice — which is the half of a call people actually need.
-        if (wanted <= 0) { _ = StopSendingAsync(); return; }
+        // crowds out the voice — which is the half of a call people actually need. Said, with the strain that did it:
+        // a camera that went off two seconds into a call left nothing to say why (PixieDust, 2026-12-12).
+        if (wanted <= 0)
+        {
+            _log?.LogInformation(
+                "video: strain {Strain:0.00} at {Kbps} kbps puts the picture under the {Floor} kbps floor — the camera goes off",
+                strain, current / 1000, MediaBitrate.VideoFloorBps / 1000);
+            _ = StopSendingAsync();
+            return;
+        }
+
+        if (wanted != current)
+            _log?.LogInformation("video: strain {Strain:0.00} moves the picture from {From} to {To} kbps", strain, current / 1000, wanted / 1000);
 
         PostToPage(m => m.InvokeVoidAsync("sizeToLink", wanted).AsTask());
         _bitrateBps = wanted;

@@ -63,4 +63,15 @@ public sealed class RadioMeshSender : IMeshSender
 
     public async Task<int> BroadcastAsync(MeshPacket packet, CancellationToken cancellationToken = default)
         => await _radio.SendPacketAsync(PacketSerializer.Serialize(packet)).ConfigureAwait(false) ? 1 : 0;
+
+    /// <summary>Every linked radio that holds them gets a copy of its own (<see cref="IRadioMesh.SendToPersonOnEveryRadioAsync"/>).</summary>
+    public Task<int> SendOverEveryRouteAsync(
+        string toUhid, Func<CancellationToken, Task<MeshPacket?>> packetFor, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(packetFor);
+        return _radio.SendToPersonOnEveryRadioAsync(
+            toUhid,
+            async c => await packetFor(c).ConfigureAwait(false) is { } packet ? PacketSerializer.Serialize(packet) : null,
+            cancellationToken);
+    }
 }

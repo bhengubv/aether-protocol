@@ -63,6 +63,24 @@ internal sealed class WifiAwarePeerLinks<TLink> where TLink : class
     }
 
     /// <summary>
+    /// Whether a data path to this peer is worth asking for: not while it is linked already.
+    /// </summary>
+    /// <param name="peer">
+    ///   The wire address the peer gave — in its discovery info or its hello — or null when it gave none.
+    /// </param>
+    /// <remarks>
+    /// Two phones that both publish and subscribe ask for two data paths to each other, and on these phones the second
+    /// never came up: PixieDust asked for its half every thirty seconds and timed out, while AngelDust's half came up and
+    /// had every connection over it refused, all while the first path carried the call (2026-12-12). A peer that gave no
+    /// address is asked for as before: there is nothing to look it up by.
+    /// </remarks>
+    public bool NeedsPath(string? peer)
+    {
+        if (string.IsNullOrEmpty(peer)) return true;
+        lock (_gate) return !_links.ContainsKey(peer);
+    }
+
+    /// <summary>
     /// Let go of a peer when its connection closes, but only if that connection is still the one it is reached over.
     /// </summary>
     /// <returns>True when the peer is no longer linked. False when a newer connection had already replaced this one.</returns>

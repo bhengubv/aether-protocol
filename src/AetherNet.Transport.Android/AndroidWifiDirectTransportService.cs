@@ -1203,6 +1203,11 @@ public sealed class AndroidWifiDirectTransportService
                     Quality.RecordDropped(dropped);
                 }
             }
+            else if (lane == SendLane.RealTime)
+            {
+                // Speech keeps its newest: what is older than PacketPriority.SpeechDepth frames is too late to hear.
+                while (queue.Count > PacketPriority.SpeechDepth && queue.TryDequeue(out _)) { }
+            }
             else
             {
                 while (queue.Count > PeerLink.BulkDepth && queue.TryDequeue(out _)) { }
@@ -1402,7 +1407,7 @@ public sealed class AndroidWifiDirectTransportService
         /// order, not the volume.
         /// </remarks>
         public System.Collections.Concurrent.ConcurrentQueue<byte[]>[] Lanes { get; } =
-            [new(), new(), new(), new()];
+            [.. Enumerable.Range(0, PacketPriority.Lanes).Select(_ => new System.Collections.Concurrent.ConcurrentQueue<byte[]>())];
 
         /// <summary>Wakes the sender when something is queued.</summary>
         public SemaphoreSlim Ready { get; } = new(0);

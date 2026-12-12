@@ -10,7 +10,7 @@ namespace AetherNetNodeService.Host.Tests;
 /// Which queue a packet waits in, and which queues are allowed to throw things away.
 ///
 /// <para>
-/// Video shared the real-time lane with voice, and that lane is deliberately unbounded — the
+/// Video shared the real-time lane with voice, and that lane was deliberately unbounded — the
 /// reasoning being that real-time traffic is "small and rare enough" that a bound would only discard
 /// something somebody was waiting for. That is true of speech: 149 to 391 bytes, fifty a second. It is
 /// not true of video: 3.6 to 4.8 kilobytes, twenty a second, both directions at once. An unbounded
@@ -20,17 +20,31 @@ namespace AetherNetNodeService.Host.Tests;
 /// </summary>
 public class SendLaneTests
 {
-    /// <summary>Speech first, always. Nothing outranks it.</summary>
+    /// <summary>Speech yields to nothing but the call's own control.</summary>
     [Theory]
     [InlineData(PacketType.VoiceCall)]
     [InlineData(PacketType.VoicePtt)]
-    public void Speech_travels_in_the_lane_that_yields_to_nothing(PacketType type)
-        => Assert.Equal(SendLane.RealTime, PacketPriority.Lane(type));
+    public void Speech_travels_in_the_lane_that_yields_only_to_the_calls_control(PacketType type)
+    {
+        var lane = PacketPriority.Lane(type);
 
-    /// <summary>And it is never thrown away, because it is small enough never to need to be.</summary>
+        Assert.Equal(SendLane.RealTime, lane);
+        Assert.True(lane > SendLane.Control, "the goodbye must never wait behind a syllable");
+    }
+
+    /// <summary>
+    /// And speech too old to hear is thrown away: only the newest two hundred milliseconds wait.
+    /// </summary>
+    /// <remarks>
+    /// It was never dropped, because it is small. Over a Wi-Fi Aware link that stalled, seven seconds of it queued and
+    /// was played seconds late once the link came back (PixieDust and AngelDust, 2026-12-12).
+    /// </remarks>
     [Fact]
-    public void Speech_is_never_dropped()
-        => Assert.False(PacketPriority.MayDropOldest(SendLane.RealTime));
+    public void Speech_too_old_to_hear_is_dropped()
+    {
+        Assert.True(PacketPriority.MayDropOldest(SendLane.RealTime));
+        Assert.Equal(10, PacketPriority.SpeechDepth);   // ten frames of 20 ms: the 200 ms the far side holds
+    }
 
     /// <summary>Pictures get their own lane — just below speech, and above everything else.</summary>
     [Theory]
@@ -55,15 +69,22 @@ public class SendLaneTests
         => Assert.True(PacketPriority.MayDropOldest(SendLane.Video));
 
     /// <summary>
-    /// Setting a call up keeps the highest lane. A key or an answer arriving late is a call that never
-    /// starts, and these are a handful of bytes — there is nothing to gain by moving them down.
+    /// Running a call has the highest lane, ahead of the speech. A key or an answer arriving late is a call that never
+    /// starts, a goodbye arriving late is a call that never ends on the other phone, and these are a handful of bytes.
     /// </summary>
     [Theory]
     [InlineData(PacketType.VoiceSignaling)]
     [InlineData(PacketType.VideoSignaling)]
+    [InlineData(PacketType.VideoCall)]
     [InlineData(PacketType.GroupVideoSignaling)]
-    public void Setting_a_call_up_is_worth_as_much_as_the_call(PacketType type)
-        => Assert.Equal(SendLane.RealTime, PacketPriority.Lane(type));
+    public void Running_a_call_goes_ahead_of_the_call_itself(PacketType type)
+    {
+        var lane = PacketPriority.Lane(type);
+
+        Assert.Equal(SendLane.Control, lane);
+        Assert.True(lane < SendLane.RealTime);
+        Assert.False(PacketPriority.MayDropOldest(lane));
+    }
 
     /// <summary>
     /// The camera going on or off must never be droppable, and it is not video however much it looks
@@ -106,16 +127,17 @@ public class SendLaneTests
         => Assert.Equal(SendLane.Interactive, PacketPriority.Lane(PacketType.Data));
 
     /// <summary>
-    /// Only the two lanes whose contents survive being dropped may drop. A chunk is asked for again
-    /// and a frame is obsolete; a message and a syllable are neither.
+    /// Only the lanes whose contents survive being dropped may drop. A chunk is asked for again, and a frame or a
+    /// syllable past its moment is obsolete; a message and a call's control are neither.
     /// </summary>
     [Fact]
     public void Only_what_survives_being_dropped_is_droppable()
     {
         Assert.True(PacketPriority.MayDropOldest(SendLane.Bulk));
         Assert.True(PacketPriority.MayDropOldest(SendLane.Video));
-        Assert.False(PacketPriority.MayDropOldest(SendLane.RealTime));
+        Assert.True(PacketPriority.MayDropOldest(SendLane.RealTime));
         Assert.False(PacketPriority.MayDropOldest(SendLane.Interactive));
+        Assert.False(PacketPriority.MayDropOldest(SendLane.Control));
     }
 
     /// <summary>

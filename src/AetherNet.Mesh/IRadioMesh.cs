@@ -218,6 +218,28 @@ public interface IRadioMesh
     Task<bool> SendPacketToPersonAsync(byte[] packetBytes) => SendPacketAsync(packetBytes);
 
     /// <summary>
+    /// Send to one person over every linked radio that holds them, a copy of its own on each, for the few packets that
+    /// must arrive when the radio carrying the rest is choked: a call's goodbye.
+    /// </summary>
+    /// <param name="aetherTag">Who it is for.</param>
+    /// <param name="packetFor">
+    ///   Makes one serialized packet, called once for each radio that holds them, so a sealed message is sealed afresh for
+    ///   each: the same sealed bytes opened twice do not open, and the receiver reads that as a broken session.
+    /// </param>
+    /// <param name="cancellationToken">Stops the sending.</param>
+    /// <returns>
+    /// How many radios took a copy; 0 when no linked radio holds them or this host cannot tell its radios apart, and the
+    /// caller sends the ordinary way.
+    /// </returns>
+    /// <remarks>
+    /// Two calls over Wi-Fi Aware stayed up on AngelDust after PixieDust hung up: the goodbye and every repeat of it went
+    /// over the one radio carrying the call, which had stalled (2026-12-12).
+    /// </remarks>
+    Task<int> SendToPersonOnEveryRadioAsync(
+        string aetherTag, Func<CancellationToken, Task<byte[]?>> packetFor, CancellationToken cancellationToken = default)
+        => Task.FromResult(0);
+
+    /// <summary>
     /// Everyone this device holds a link to right now, by tag, on every radio — not only the main radio's last peer.
     /// A link that has not said who it is yet is not listed.
     /// </summary>

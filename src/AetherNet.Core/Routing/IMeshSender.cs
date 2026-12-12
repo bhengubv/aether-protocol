@@ -33,4 +33,21 @@ public interface IMeshSender
     /// </summary>
     /// <returns>The number of peers the packet was delivered to (0 means the broadcast was a no-op).</returns>
     Task<int> BroadcastAsync(MeshPacket packet, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Send to one node over every route that reaches it, each copy made — and sealed, where sealing happens — for its
+    /// own route, for the few messages that must arrive when the link they would normally take is choked: a call's
+    /// goodbye. Never the same bytes twice: a sealed message opened a second time does not open, and the receiver reads
+    /// that as a broken session.
+    /// </summary>
+    /// <param name="toUhid">Who it is for.</param>
+    /// <param name="packetFor">Makes one copy; called once per route, null to stop.</param>
+    /// <param name="cancellationToken">Stops the sending.</param>
+    /// <returns>
+    /// How many routes took a copy; 0 when none reaches it directly or this sender cannot tell its routes apart, and the
+    /// caller then sends the ordinary way.
+    /// </returns>
+    Task<int> SendOverEveryRouteAsync(
+        string toUhid, Func<CancellationToken, Task<MeshPacket?>> packetFor, CancellationToken cancellationToken = default)
+        => Task.FromResult(0);
 }

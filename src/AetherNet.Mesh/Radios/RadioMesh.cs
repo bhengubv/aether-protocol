@@ -794,6 +794,43 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
         return false;
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// Best radio first, as every send, and then each other linked radio that holds them: one copy per radio, each made
+    /// afresh by <paramref name="packetFor"/>, so a sealed message is never carried as the same bytes twice.
+    /// </remarks>
+    public async Task<int> SendToPersonOnEveryRadioAsync(
+        string aetherTag, Func<CancellationToken, Task<byte[]?>> packetFor, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(packetFor);
+        if (string.IsNullOrEmpty(aetherTag)) return 0;
+
+        var took = 0;
+        foreach (var r in Candidates())
+        {
+            if (!r.IsLinked) continue;
+            foreach (var address in r.Peers)
+            {
+                if (!IsPerson(address, aetherTag)) continue;
+
+                // A copy of its own for this radio.
+                if (await packetFor(cancellationToken).ConfigureAwait(false) is not { } packet) return took;
+                var lane = LaneFor(packet);
+                var bytes = HideIdentity(packet);
+
+                var ok = await r.SendToAsync(address, bytes, lane).ConfigureAwait(false);
+                Handed($"app→radio {bytes.Length}B {lane} on {r.Name} to {aetherTag} sent={ok}, on every radio");
+                if (ok)
+                {
+                    took++;
+                    break;   // one copy per radio
+                }
+            }
+        }
+
+        return took;
+    }
+
     /// <summary>
     /// Who a packet is for, as a person: its stable tag, or the tag behind a rotating address this device can name. Null
     /// for a broadcast, or bytes that are not a packet.

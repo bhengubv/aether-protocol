@@ -4,8 +4,9 @@ using System.Collections.Concurrent;
 namespace AetherNet.Mesh;
 
 /// <summary>
-/// One link's frames waiting to be written: a queue per <see cref="SendLane"/>, taken strictly in lane order (speech,
-/// then pictures, then what a person is waiting on, then bulk), so a call is never queued behind a file.
+/// One link's frames waiting to be written: a queue per <see cref="SendLane"/>, taken strictly in lane order (a call's
+/// control, then speech, then pictures, then what a person is waiting on, then bulk), so a call is never queued behind a
+/// file and a goodbye is never queued behind speech.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -15,10 +16,11 @@ namespace AetherNet.Mesh;
 /// nothing measured the link working hard (2026-12-11).
 /// </para>
 /// <para>
-/// Video and bulk are bounded; speech and the interactive lane are not. Video is emptied whole when it backs up rather
-/// than one frame at a time: H.264 is a chain, and a chain with a link missing decodes to nothing until the next
-/// keyframe, so the far side is better off waiting for that keyframe from a clean queue (the Wi-Fi Direct transport,
-/// which these rules come from, says how that was measured).
+/// Speech, video and bulk are bounded; a call's control and the interactive lane are not. Speech keeps its newest
+/// <see cref="PacketPriority.SpeechDepth"/> frames. Video is emptied whole when it backs up rather than one frame at a
+/// time: H.264 is a chain, and a chain with a link missing decodes to nothing until the next keyframe, so the far side
+/// is better off waiting for that keyframe from a clean queue (the Wi-Fi Direct transport, which these rules come from,
+/// says how that was measured).
 /// </para>
 /// </remarks>
 public sealed class SendLanes
@@ -39,7 +41,9 @@ public sealed class SendLanes
     public SemaphoreSlim Ready { get; } = new(0);
 
     /// <summary>Queue a frame in its lane.</summary>
-    /// <returns>How many frames were thrown away to keep the lane current: a whole video lane, or bulk's oldest.</returns>
+    /// <returns>
+    /// How many frames were thrown away to keep the lane current: speech's oldest, a whole video lane, or bulk's oldest.
+    /// </returns>
     public int Enqueue(byte[] frame, SendLane lane)
     {
         ArgumentNullException.ThrowIfNull(frame);
@@ -47,7 +51,11 @@ public sealed class SendLanes
         queue.Enqueue(frame);
 
         var dropped = 0;
-        if (lane == SendLane.Video)
+        if (lane == SendLane.RealTime)
+        {
+            while (queue.Count > PacketPriority.SpeechDepth && queue.TryDequeue(out _)) dropped++;
+        }
+        else if (lane == SendLane.Video)
         {
             if (queue.Count > VideoDepth)
                 while (queue.TryDequeue(out _)) dropped++;

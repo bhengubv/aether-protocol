@@ -84,6 +84,85 @@ public sealed class RadioMeshCarryingTests
         Assert.Empty(aware.Sent);
     }
 
+    // ── a goodbye over every radio ───────────────────────────────────────────
+
+    /// <summary>
+    /// A goodbye goes on every linked radio that holds them, a copy of its own on each, and in the call's control lane.
+    /// </summary>
+    /// <remarks>
+    /// Over the one radio carrying the call only, it waited behind a stalled Wi-Fi Aware link and the other phone stayed
+    /// in the call (PixieDust and AngelDust, 2026-12-12). A copy of its own, because the same sealed bytes opened twice
+    /// do not open, and the other phone reads that as a broken session.
+    /// </remarks>
+    [Fact]
+    public async Task A_goodbye_goes_on_every_radio_that_holds_them_each_copy_its_own()
+    {
+        var aware = new MeteredRadio("Wi-Fi Aware", 50_000_000, Ana);
+        var wifi = new MeteredRadio("Wi-Fi", 100_000_000, Ana);
+        var mesh = new Mesh(aware, wifi);
+        var made = 0;
+
+        var took = await mesh.SendToPersonOnEveryRadioAsync(Ana, _ =>
+        {
+            made++;
+            return Task.FromResult<byte[]?>(SignalFor(Ana));
+        });
+
+        Assert.Equal(2, took);
+        Assert.Equal(2, made);
+        Assert.Equal([Ana], wifi.Sent);
+        Assert.Equal([Ana], aware.Sent);
+        Assert.Equal([SendLane.Control], wifi.Lanes);
+        Assert.Equal([SendLane.Control], aware.Lanes);
+    }
+
+    [Fact]
+    public async Task A_radio_that_does_not_hold_them_gets_no_copy()
+    {
+        var aware = new MeteredRadio("Wi-Fi Aware", 50_000_000, Ana);
+        var wifi = new MeteredRadio("Wi-Fi", 100_000_000, Ben);
+        var mesh = new Mesh(aware, wifi);
+        var made = 0;
+
+        var took = await mesh.SendToPersonOnEveryRadioAsync(Ana, _ =>
+        {
+            made++;
+            return Task.FromResult<byte[]?>(SignalFor(Ana));
+        });
+
+        Assert.Equal(1, took);
+        Assert.Equal(1, made);
+        Assert.Empty(wifi.Sent);
+    }
+
+    /// <summary>Nobody linked holds them: nothing is made, and the caller sends the ordinary way, which a relay may carry.</summary>
+    [Fact]
+    public async Task With_nobody_holding_them_none_is_made_and_the_caller_goes_the_ordinary_way()
+    {
+        var wifi = new MeteredRadio("Wi-Fi", 100_000_000, Ben);
+        var mesh = new Mesh(wifi);
+        var made = 0;
+
+        var took = await mesh.SendToPersonOnEveryRadioAsync(Ana, _ =>
+        {
+            made++;
+            return Task.FromResult<byte[]?>(SignalFor(Ana));
+        });
+
+        Assert.Equal(0, took);
+        Assert.Equal(0, made);
+    }
+
+    private const string Ben = "Y6TK9-EW9KK";
+
+    private static byte[] SignalFor(string to) => PacketSerializer.Serialize(new MeshPacket
+    {
+        Type = PacketType.VoiceSignaling,
+        SourceUhid = Me,
+        DestinationUhid = to,
+        Payload = [7],
+    });
+
     private static byte[] PacketFor(string to) => PacketSerializer.Serialize(new MeshPacket
     {
         Type = PacketType.Data,
@@ -115,6 +194,9 @@ public sealed class RadioMeshCarryingTests
         /// <summary>Whom each packet went to, in order.</summary>
         public List<string> Sent { get; } = [];
 
+        /// <summary>The lane each packet went in, in order.</summary>
+        public List<SendLane> Lanes { get; } = [];
+
         public void Link() { }
 
         public Task<bool> SendAsync(byte[] data) => SendToAsync(peer, data, SendLane.Interactive);
@@ -123,6 +205,7 @@ public sealed class RadioMeshCarryingTests
         {
             if (!IsLinked || !string.Equals(peerAddress, peer, StringComparison.Ordinal)) return Task.FromResult(false);
             Sent.Add(peerAddress);
+            Lanes.Add(lane);
             return Task.FromResult(true);
         }
 

@@ -18,10 +18,23 @@ namespace AetherNet.Mesh;
 public enum SendLane
 {
     /// <summary>
-    /// Late is the same as lost. A voice frame that arrives after its moment has passed is discarded by
-    /// the far side anyway, so there is nothing to gain by making it wait behind anything.
+    /// A call being run: its key, the answer, a camera going on or off, how much of the picture arrived, the goodbye.
+    /// Tiny, a few a second at most, and worth more than any one syllable, so it goes ahead of the speech itself and is
+    /// never dropped.
     /// </summary>
-    RealTime = 0,
+    /// <remarks>
+    /// It shared <see cref="RealTime"/> with the speech, first in, first out. Over a Wi-Fi Aware link that stalled, seven
+    /// seconds of speech queued, the goodbye joined the end of it and every repeat of it joined after that, and the other
+    /// phone stayed in the call until it gave up on its own (PixieDust and AngelDust, 2026-12-12).
+    /// </remarks>
+    Control = 0,
+
+    /// <summary>
+    /// Late is the same as lost. A voice frame that arrives after its moment has passed is no use to the person
+    /// listening, so it waits behind nothing but the call's own control, and only the newest
+    /// <see cref="PacketPriority.SpeechDepth"/> frames wait at all.
+    /// </summary>
+    RealTime = 1,
 
     /// <summary>
     /// Pictures, in flight. Every bit as time-critical as speech and an order of magnitude larger, so
@@ -42,19 +55,19 @@ public enum SendLane
     /// so the voice does not have to.
     /// </para>
     /// </remarks>
-    Video = 1,
+    Video = 2,
 
     /// <summary>
-    /// Somebody is waiting for it — a message, a receipt, a call being set up. Late is annoying rather
-    /// than useless, so it yields to speech but not to a file.
+    /// Somebody is waiting for it — a message, a receipt. Late is annoying rather than useless, so it
+    /// yields to a call but not to a file.
     /// </summary>
-    Interactive = 2,
+    Interactive = 3,
 
     /// <summary>
     /// Nobody is watching the clock. Attachments and app packages get whatever is left, and they resume
     /// if the link drops, so being pushed aside costs them nothing.
     /// </summary>
-    Bulk = 3,
+    Bulk = 4,
 }
 
 /// <summary>
@@ -73,8 +86,7 @@ public static class PacketPriority
     /// <summary>Which lane this kind of packet belongs in.</summary>
     public static SendLane Lane(PacketType type) => type switch
     {
-        // Speech, in flight. A deadline measured in tens of milliseconds, and small enough that it
-        // never needs to be dropped to meet it.
+        // Speech, in flight. A deadline measured in tens of milliseconds: what misses it is dropped.
         PacketType.VoiceCall or PacketType.VoicePtt => SendLane.RealTime,
 
         // Pictures, in flight. The same deadline and roughly twenty times the size, which is why they
@@ -82,10 +94,10 @@ public static class PacketPriority
         PacketType.VideoFrame or PacketType.StreamSegment
             or PacketType.ScreenShare => SendLane.Video,
 
-        // Setting a call up is worth as much as the call: a key or an answer arriving late is a call
-        // that never starts.
+        // Running a call is worth more than any moment of it: a key or an answer arriving late is a call
+        // that never starts, and a goodbye arriving late is a call that never ends on the other phone.
         PacketType.VoiceSignaling or PacketType.VideoSignaling or PacketType.VideoCall
-            or PacketType.GroupVideoSignaling => SendLane.RealTime,
+            or PacketType.GroupVideoSignaling => SendLane.Control,
 
         // Bulk. Content-addressed, chunked and resumable — designed to be interrupted.
         PacketType.ChunkData or PacketType.ChunkRequest or PacketType.ChunkBitmap
@@ -96,16 +108,26 @@ public static class PacketPriority
     };
 
     /// <summary>How many lanes there are — for anything that needs one queue per lane.</summary>
-    public const int Lanes = 4;
+    public const int Lanes = 5;
+
+    /// <summary>
+    /// How many speech frames may wait to be sent before the oldest go: ten frames of twenty milliseconds, the same two
+    /// hundred milliseconds the far side holds before it plays.
+    /// </summary>
+    /// <remarks>
+    /// Speech was never dropped, on the reasoning that it is small enough not to need it. It is small, and on a link that
+    /// stalls it still queues: seven seconds of it over Wi-Fi Aware, every frame delivered and played seconds late once
+    /// the link came back (PixieDust and AngelDust, 2026-12-12). A frame older than this is no use to anyone listening.
+    /// </remarks>
+    public const int SpeechDepth = 10;
 
     /// <summary>
     /// Whether a lane may throw away its oldest to stay current, rather than growing without limit.
     /// </summary>
     /// <remarks>
-    /// True of exactly the two lanes whose contents survive being dropped: a video frame is worthless
-    /// once its moment has passed, and an attachment chunk is content-addressed and asked for again.
-    /// Speech is never dropped — it is small enough not to need it — and neither is anything a person
-    /// is waiting on.
+    /// True of exactly the lanes whose contents survive being dropped: speech and a video frame are worthless once their
+    /// moment has passed, and an attachment chunk is content-addressed and asked for again. A call's control and anything
+    /// a person is waiting on are never dropped.
     /// </remarks>
-    public static bool MayDropOldest(SendLane lane) => lane is SendLane.Video or SendLane.Bulk;
+    public static bool MayDropOldest(SendLane lane) => lane is SendLane.RealTime or SendLane.Video or SendLane.Bulk;
 }

@@ -138,7 +138,8 @@ public sealed record MeshLink(TcpClient Client, NetworkStream Stream)
     /// was transferring, and no bitrate was low enough to help — the problem was the order, not the
     /// volume.
     /// </remarks>
-    public ConcurrentQueue<byte[]>[] Lanes { get; } = [new(), new(), new(), new()];
+    public ConcurrentQueue<byte[]>[] Lanes { get; } =
+        [.. Enumerable.Range(0, PacketPriority.Lanes).Select(_ => new ConcurrentQueue<byte[]>())];
 
     /// <summary>Wakes the pump when something is queued.</summary>
     public SemaphoreSlim Ready { get; } = new(0);
@@ -193,6 +194,11 @@ public sealed record MeshLink(TcpClient Client, NetworkStream Stream)
             {
                 if (queue.Count > VideoDepth)
                     while (queue.TryDequeue(out _)) dropped++;
+            }
+            else if (lane == SendLane.RealTime)
+            {
+                // Speech keeps its newest: what is older than PacketPriority.SpeechDepth frames is too late to hear.
+                while (queue.Count > PacketPriority.SpeechDepth && queue.TryDequeue(out _)) dropped++;
             }
             else
             {

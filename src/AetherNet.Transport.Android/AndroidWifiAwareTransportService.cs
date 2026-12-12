@@ -120,7 +120,8 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     private int _hellos;
     private volatile bool _disposed;
 
-    private sealed record FoundPeer(PeerHandle Peer, int Attempt);
+    /// <summary>A peer found by looking, with the wire address its discovery info gave, if any.</summary>
+    private sealed record FoundPeer(PeerHandle Peer, int Attempt, string? Address);
 
     /// <param name="address">
     /// This device's current rotating wire address. A function rather than a value because it rotates:
@@ -397,8 +398,19 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
         /// </summary>
         public override void OnMessageReceived(PeerHandle? peerHandle, byte[]? message)
         {
-            if (peerHandle is not null)
-                radio.OpenDataPath(radio.Session(listen: true), peerHandle, listen: true, attempt, retries: 0);
+            if (peerHandle is null) return;
+
+            // The hello is the subscriber's wire address. A subscriber already linked to this phone, over the path the
+            // other way round, gets no second one: on these phones it never came up, and asking again every thirty seconds
+            // only churned the radio (WifiAwarePeerLinks.NeedsPath).
+            var who = message is { Length: > 0 } ? System.Text.Encoding.UTF8.GetString(message) : null;
+            if (!radio._peers.NeedsPath(who))
+            {
+                radio.AlreadyLinked(who!, "publisher");
+                return;
+            }
+
+            radio.OpenDataPath(radio.Session(listen: true), peerHandle, listen: true, attempt, retries: 0, who);
         }
 
         public override void OnSessionConfigFailed() => radio.L("Android would not start publishing " + ServiceName);
@@ -424,12 +436,12 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
         {
             if (peerHandle is null) return;
 
-            var who = serviceSpecificInfo is { Length: > 0 }
+            var address = serviceSpecificInfo is { Length: > 0 }
                 ? System.Text.Encoding.UTF8.GetString(serviceSpecificInfo)
-                : "someone";
+                : null;
 
-            radio.L("found " + who);
-            radio.Discovered(peerHandle, attempt);
+            radio.L("found " + (address ?? "someone"));
+            radio.Discovered(peerHandle, attempt, address);
         }
 
         public override void OnMessageSendFailed(int messageId)
@@ -449,13 +461,25 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
         public override void OnSessionTerminated() => radio.SessionEnded(attempt, "looking");
     }
 
-    private void Discovered(PeerHandle peer, int attempt)
+    private void Discovered(PeerHandle peer, int attempt, string? address)
     {
         if (_disposed || !_attach.IsCurrent(attempt)) return;
 
-        _found[PathKey(peer, listen: false)] = new FoundPeer(peer, attempt);
-        AskForPath(peer, attempt, retries: 0);
+        _found[PathKey(peer, listen: false)] = new FoundPeer(peer, attempt, address);
+        AskForPath(peer, attempt, retries: 0, address);
     }
+
+    /// <summary>
+    /// A path not asked for, because the peer is linked already over the one the other way round. Said once per peer and
+    /// role until that link ends, as a peer found again or a retry due would otherwise say it every time.
+    /// </summary>
+    private void AlreadyLinked(string address, string role)
+    {
+        if (_alreadyLinkedSaid.TryAdd(role + ":" + address, 0))
+            L($"already linked with {address}; not asking for a second data path as {role}");
+    }
+
+    private readonly ConcurrentDictionary<string, byte> _alreadyLinkedSaid = new(StringComparer.Ordinal);
 
     private void LostSight(PeerHandle peer, int attempt)
     {
@@ -475,17 +499,25 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     /// and waits to hear from us again.
     /// </para>
     /// </summary>
-    private void AskForPath(PeerHandle peer, int attempt, int retries)
+    private void AskForPath(PeerHandle peer, int attempt, int retries, string? address)
     {
         if (_disposed || !_attach.IsCurrent(attempt)) return;
         if (_paths.Contains(PathKey(peer, listen: false))) return;
         if (Session(listen: false) is not { } session) return;
 
+        // Linked already, over the path the other way round: no second one, and no hello that would make the peer ask
+        // for its half of one (WifiAwarePeerLinks.NeedsPath). Found again or due a retry once that link ends, it is.
+        if (!_peers.NeedsPath(address))
+        {
+            AlreadyLinked(address!, "subscriber");
+            return;
+        }
+
         var hello = Interlocked.Increment(ref _hellos);
         try { session.SendMessage(peer, hello, System.Text.Encoding.UTF8.GetBytes(_address())); }
         catch (Exception ex) { L("could not greet the peer: " + ex.Message); }
 
-        OpenDataPath(session, peer, listen: false, attempt, retries);
+        OpenDataPath(session, peer, listen: false, attempt, retries, address);
     }
 
     private void AskAgainForFoundPeers()
@@ -493,7 +525,7 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
         foreach (var (key, found) in _found)
         {
             if (_attach.IsCurrent(found.Attempt) && !_paths.Contains(key))
-                AskForPath(found.Peer, found.Attempt, retries: 0);
+                AskForPath(found.Peer, found.Attempt, retries: 0, found.Address);
         }
     }
 
@@ -518,13 +550,13 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     /// gets the request already outstanding.
     /// </para>
     /// </summary>
-    private void OpenDataPath(DiscoverySession? session, PeerHandle peer, bool listen, int attempt, int retries)
+    private void OpenDataPath(DiscoverySession? session, PeerHandle peer, bool listen, int attempt, int retries, string? address)
     {
         if (_disposed || session is null || _connectivity is not { } connectivity || !_attach.IsCurrent(attempt))
             return;
 
         var key = PathKey(peer, listen);
-        var path = new DataPath(this, key, peer, listen, attempt, retries);
+        var path = new DataPath(this, key, peer, listen, attempt, retries) { Address = address };
         if (!_paths.TryAdd(key, path)) return;
 
         try
@@ -569,6 +601,9 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
         public bool Listen { get; } = listen;
         public int Attempt { get; } = attempt;
         public int Retries { get; } = retries;
+
+        /// <summary>The wire address the peer gave when it was found or said hello, so a retry can see it is linked already.</summary>
+        public string? Address { get; init; }
 
         /// <summary>Cancelled when the path is let go, which ends the dial or the connection running over it.</summary>
         public CancellationTokenSource Gone { get; } = new();
@@ -706,7 +741,7 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
             try { await Task.Delay(delay, lifetime).ConfigureAwait(false); }
             catch (System.OperationCanceledException) { return; }
 
-            AskForPath(path.Peer, path.Attempt, retry);
+            AskForPath(path.Peer, path.Attempt, retry, path.Address);
         });
     }
 
@@ -1046,7 +1081,14 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
 
             // Only this connection's own entry. A newer connection to the same peer may have replaced it,
             // and taking that one out would leave a live link unused and the peer looking gone.
-            if (peer is not null && _peers.RemoveIfCurrent(peer, link)) L("no longer linked with " + peer);
+            if (peer is not null && _peers.RemoveIfCurrent(peer, link))
+            {
+                L("no longer linked with " + peer);
+
+                // Unlinked, so a path to it is worth asking for again, and saying so if it is linked again.
+                _alreadyLinkedSaid.TryRemove("subscriber:" + peer, out _);
+                _alreadyLinkedSaid.TryRemove("publisher:" + peer, out _);
+            }
 
             link.Close();
         }
@@ -1171,9 +1213,21 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
             L($"▶ video to {peer} backed up — dropped {dropped} frames to the next keyframe");
             Quality.RecordDropped(dropped);
         }
+        else if (dropped > 0 && lane == SendLane.RealTime)
+        {
+            // Speech backed up: its oldest went, as it is too late to hear. Said for the first and every fiftieth, a
+            // second's worth, as a link that stalls drops one with every frame the microphone makes. Not counted as a
+            // picture lost: that asks the camera for a keyframe, which speech does not need.
+            var total = Interlocked.Add(ref _speechDropped, dropped);
+            if (total == dropped || total / 50 != (total - dropped) / 50)
+                L($"▶ speech to {peer} backed up — {total} frames too old to hear dropped so far");
+        }
 
         return true;
     }
+
+    /// <summary>Speech frames dropped for being too old to hear, on every link, since the radio started.</summary>
+    private long _speechDropped;
 
     /// <summary>
     /// The one writer of a link: the next frame owed, in lane order, until the link closes. Each write is timed into the
