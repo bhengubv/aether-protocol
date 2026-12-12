@@ -573,7 +573,12 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
         if (!_attach.IsCurrent(attempt)) return;
 
         var key = PathKey(peer, listen: false);
-        if (_found.TryRemove(key, out _)) L($"lost sight of a peer ({key})");
+        if (!_found.TryRemove(key, out _)) return;
+
+        // Its handle leads nowhere now, so a retry due over it is dropped (WifiAwareRetriesDue.Forget says what it did).
+        L(_retriesDue.Forget(key)
+            ? $"lost sight of a peer ({key}); the retry due for it is dropped"
+            : $"lost sight of a peer ({key})");
     }
 
     /// <summary>
@@ -817,6 +822,13 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     /// </summary>
     private void RetryLater(DataPath path, TimeSpan? linkedFor)
     {
+        // A peer out of sight is asked for again when it is found again, under the handle it is found with then.
+        if (!_found.ContainsKey(path.Key))
+        {
+            L($"not asking again for {path.Key}: that phone is out of sight; it is asked for when it is found again");
+            return;
+        }
+
         var retry = WifiAwareRetry.Next(path.Retries, linkedFor);
         if (WifiAwareRetry.Delay(retry) is not { } delay)
         {

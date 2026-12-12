@@ -60,6 +60,23 @@ public class WifiAwareRetriesDueTests
         Assert.False(due.TryTake(Path, ticket));
     }
 
+    /// <summary>
+    /// A phone out of sight has its retry dropped: its handle leads nowhere. AngelDust asked over the handle of PixieDust's
+    /// old service three times in 45 seconds after saying it had lost sight of it (2026-12-12).
+    /// </summary>
+    [Fact]
+    public void A_retry_for_a_phone_out_of_sight_is_dropped_and_asks_nothing()
+    {
+        var due = new WifiAwareRetriesDue();
+        var ticket = due.Schedule(Path);
+
+        Assert.True(due.Forget(Path));
+
+        Assert.False(due.IsDue(Path));
+        Assert.False(due.TryTake(Path, ticket));
+        Assert.False(due.Forget(Path), "a retry dropped once is not dropped twice");
+    }
+
     [Fact]
     public void Going_down_forgets_every_retry_due()
     {
