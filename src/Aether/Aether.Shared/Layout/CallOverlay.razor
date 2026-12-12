@@ -229,10 +229,11 @@ else if (Calls.Current is { } call && call.State is CallState.Outgoing or CallSt
 
     private void Restore() => Dispatcher.Dispatch(new MinimiseCallAction(false));
 
+    // A video call says so while it rings: answering it turns this phone's camera on.
     private static string Waiting(VoiceCallSession call) => call.State switch
     {
         CallState.Outgoing => "Calling…",
-        CallState.Incoming => "is calling",
+        CallState.Incoming => call.WithVideo ? "is video calling" : "is calling",
         CallState.Connected => "Connected",
         _ => "",
     };

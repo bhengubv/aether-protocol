@@ -201,11 +201,14 @@ public sealed class AndroidAudioIo : IAudioIo, IDisposable
     /// override all of that and be wrong in a meeting.
     /// </para>
     /// </summary>
-    public void StartRinging(string callerTag)
+    public void StartRinging(string callerTag) => StartRinging(callerTag, withVideo: false);
+
+    /// <inheritdoc />
+    public void StartRinging(string callerTag, bool withVideo)
     {
         // Ring the SCREEN as well as the speaker — otherwise the call only reaches someone already
-        // looking at Aether, which is the one person who does not need telling.
-        AetherIncomingCall.Show(string.IsNullOrEmpty(callerTag) ? "Someone" : callerTag);
+        // looking at Aether, which is the one person who does not need telling. A video call says so.
+        AetherIncomingCall.Show(string.IsNullOrEmpty(callerTag) ? "Someone" : callerTag, withVideo);
 
         lock (_ringGate)
         {

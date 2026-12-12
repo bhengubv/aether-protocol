@@ -57,6 +57,32 @@ public sealed class CallsStateTests : IDisposable
         Assert.True(_ctx.Services.GetRequiredService<IState<CallsState>>().Value.Known);
     }
 
+    /// <summary>
+    /// A video call says so while it rings, before anyone answers: answering it turns this phone's camera on. AngelDust,
+    /// 2026-12-12: a video call rang as "is calling", like any other.
+    /// </summary>
+    [Fact]
+    public void A_ringing_video_call_says_it_is_a_video_call()
+    {
+        _ctx.RenderComponent<ServicePushes>();
+        var overlay = _ctx.RenderComponent<CallOverlay>();
+
+        _line.Push(NodeOp.EventCall, RingingVideo);
+
+        overlay.WaitForAssertion(() => Assert.Equal("is video calling", overlay.Find(".call-state").TextContent.Trim()));
+    }
+
+    [Fact]
+    public void A_ringing_voice_call_says_only_that_it_is_calling()
+    {
+        _ctx.RenderComponent<ServicePushes>();
+        var overlay = _ctx.RenderComponent<CallOverlay>();
+
+        _line.Push(NodeOp.EventCall, Ringing);
+
+        overlay.WaitForAssertion(() => Assert.Equal("is calling", overlay.Find(".call-state").TextContent.Trim()));
+    }
+
     [Fact]
     public void Answer_is_taken_to_the_service_and_the_call_read_back()
     {
@@ -115,6 +141,9 @@ public sealed class CallsStateTests : IDisposable
 
     private static readonly byte[] Ringing = Said(
         """{"peerTag":"ASQWA-N74C7","current":{"id":"11111111-1111-1111-1111-111111111111","callerUhid":"ASQWA-N74C7","calleeUhid":"JRQZ1-J0XF0","state":2,"codec":"opus","sampleRateHz":16000,"frameDurationMs":20,"createdAt":"2026-12-10T13:31:16Z"}}""");
+
+    private static readonly byte[] RingingVideo = Said(
+        """{"peerTag":"ASQWA-N74C7","current":{"id":"44444444-4444-4444-4444-444444444444","callerUhid":"ASQWA-N74C7","calleeUhid":"JRQZ1-J0XF0","state":2,"codec":"","sampleRateHz":0,"frameDurationMs":40,"withVideo":true,"createdAt":"2026-12-12T13:31:16Z"}}""");
 
     private static readonly byte[] Connected = Said(
         """{"peerTag":"ASQWA-N74C7","canSendVideo":true,"current":{"id":"11111111-1111-1111-1111-111111111111","callerUhid":"ASQWA-N74C7","calleeUhid":"JRQZ1-J0XF0","state":3,"codec":"opus","sampleRateHz":16000,"frameDurationMs":20,"createdAt":"2026-12-10T13:31:16Z","connectedAt":"2026-12-10T13:31:20Z"}}""");

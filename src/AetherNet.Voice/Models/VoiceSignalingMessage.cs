@@ -64,6 +64,15 @@ public sealed class VoiceSignalingMessage
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     public int FrameDurationMs { get; set; }
 
+    /// <summary>
+    /// For <see cref="SignalingKind.Offer"/>: the call is a video call, so the phone it rings says so before anyone answers,
+    /// and turns its camera on as it answers. False — and absent from the JSON — for a voice call, for other kinds, and from
+    /// a phone that predates it, whose call rings as a voice call; written only when set, so every other message is the
+    /// bytes it always was, and a port that does not know it reads past it.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WithVideo { get; set; }
+
     /// <summary>For <see cref="SignalingKind.Hangup"/> and <see cref="SignalingKind.Timeout"/>: reason code.</summary>
     public HangupReason Reason { get; set; } = HangupReason.Unknown;
 

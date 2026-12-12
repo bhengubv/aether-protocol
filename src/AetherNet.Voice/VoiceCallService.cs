@@ -64,7 +64,10 @@ public sealed class VoiceCallService : IVoiceCallService
         _logger = logger ?? NullLogger<VoiceCallService>.Instance;
     }
 
-    public async Task<VoiceCallSession> PlaceAsync(string calleeUhid, IReadOnlyList<string> proposedCodecs, CancellationToken cancellationToken = default)
+    public Task<VoiceCallSession> PlaceAsync(string calleeUhid, IReadOnlyList<string> proposedCodecs, CancellationToken cancellationToken = default)
+        => PlaceAsync(calleeUhid, proposedCodecs, withVideo: false, cancellationToken);
+
+    public async Task<VoiceCallSession> PlaceAsync(string calleeUhid, IReadOnlyList<string> proposedCodecs, bool withVideo, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrEmpty(calleeUhid);
         ArgumentNullException.ThrowIfNull(proposedCodecs);
@@ -76,10 +79,12 @@ public sealed class VoiceCallService : IVoiceCallService
             CallerUhid = _sender.LocalUhid,
             CalleeUhid = calleeUhid,
             State = CallState.Outgoing,
+            WithVideo = withVideo,
         };
         _calls[session.Id] = session;
 
         // The longer frame is offered; the call stays on the frame every phone plays until the answer says both use it.
+        // A video call says so, so the phone it rings can say so too.
         var offered = await SendSignalingAsync(session, new VoiceSignalingMessage
         {
             Kind = SignalingKind.Offer,
@@ -88,6 +93,7 @@ public sealed class VoiceCallService : IVoiceCallService
             ToUhid = calleeUhid,
             ProposedCodecs = proposedCodecs,
             FrameDurationMs = ProtocolConstants.PreferredVoiceFrameDurationMs,
+            WithVideo = withVideo,
         }, cancellationToken).ConfigureAwait(false);
 
         if (!offered)
@@ -261,10 +267,11 @@ public sealed class VoiceCallService : IVoiceCallService
                     CalleeUhid = _sender.LocalUhid,
                     State = CallState.Incoming,
                     FrameDurationMs = AgreedFrameMs(body.FrameDurationMs),
+                    WithVideo = body.WithVideo,
                 };
                 _calls[session.Id] = session;
                 IncomingCall?.Invoke(this, session);
-                _logger.LogInformation("Incoming voice call {Id} from {Caller}", session.Id, body.FromUhid);
+                _logger.LogInformation("Incoming {Kind} call {Id} from {Caller}", body.WithVideo ? "video" : "voice", session.Id, body.FromUhid);
                 break;
             }
             case SignalingKind.Answer:

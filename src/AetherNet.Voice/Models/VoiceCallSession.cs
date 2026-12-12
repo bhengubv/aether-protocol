@@ -63,6 +63,13 @@ public sealed class VoiceCallSession
     /// <summary>Frame duration in ms (typically <see cref="AetherNet.Constants.ProtocolConstants.VoiceFrameDurationMs"/>).</summary>
     public int FrameDurationMs { get; set; } = AetherNet.Constants.ProtocolConstants.VoiceFrameDurationMs;
 
+    /// <summary>
+    /// Whether the call was placed as a video call: the caller's camera comes on as it connects, and the answering phone's
+    /// as it answers. Said in the offer, so the answering phone knows before anyone picks up; false for a call offered by a
+    /// phone that predates it.
+    /// </summary>
+    public bool WithVideo { get; set; }
+
     /// <summary>UTC timestamp at which the call session was created locally.</summary>
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 

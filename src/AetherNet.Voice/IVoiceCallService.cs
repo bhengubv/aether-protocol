@@ -33,6 +33,14 @@ public interface IVoiceCallService
     /// <summary>Place an outbound call. Returns the new <see cref="VoiceCallSession"/>.</summary>
     Task<VoiceCallSession> PlaceAsync(string calleeUhid, IReadOnlyList<string> proposedCodecs, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Place an outbound call, a video call when <paramref name="withVideo"/>: the offer says so, so the phone it rings
+    /// can say so before anyone answers and turn its camera on as it answers (<see cref="VoiceCallSession.WithVideo"/>).
+    /// A service that does not carry it places a voice call.
+    /// </summary>
+    Task<VoiceCallSession> PlaceAsync(string calleeUhid, IReadOnlyList<string> proposedCodecs, bool withVideo, CancellationToken cancellationToken = default)
+        => PlaceAsync(calleeUhid, proposedCodecs, cancellationToken);
+
     /// <summary>Accept an incoming call. <paramref name="selectedCodec"/> must be one of the names the caller proposed.</summary>
     Task<bool> AnswerAsync(Guid callId, string selectedCodec, int sampleRateHz, CancellationToken cancellationToken = default);
 

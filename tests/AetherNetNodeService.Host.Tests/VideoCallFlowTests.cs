@@ -183,6 +183,73 @@ public class VideoCallFlowTests
         Assert.True(p.B.Calls.VideoOn && p.B.Calls.TheirVideoOn);
     }
 
+    // ── a video call is a video call at both ends ──────────────────────────
+
+    /// <summary>
+    /// Answering a video call turns the answering phone's camera on too, and the ring said it was a video call first.
+    /// </summary>
+    /// <remarks>
+    /// AngelDust, 2026-12-12: it answered PixieDust's video call and sent no picture for the whole call. The offer never
+    /// said "video", and only the caller ever turned its camera on, so the person answering was seen by nobody.
+    /// </remarks>
+    [Fact]
+    public async Task Answering_a_video_call_brings_both_cameras_up()
+    {
+        var p = new Pair();
+
+        await p.A.Calls.CallAsync(p.B.Tag, withVideo: true);
+        await Pair.Settle();
+        Assert.True(p.B.Calls.Current?.WithVideo, "the phone rang without knowing it was a video call");
+
+        await p.B.Calls.AnswerAsync();
+        await WaitUntil(() => p.A.Calls.VideoOn && p.B.Calls.VideoOn && p.A.Calls.TheirVideoOn && p.B.Calls.TheirVideoOn);
+
+        Assert.True(p.A.Calls.VideoOn, "the caller's camera did not come on");
+        Assert.True(p.B.Calls.VideoOn, "the answering phone's camera did not come on");
+        Assert.True(p.A.Calls.TheirVideoOn, "the caller does not see the person who answered");
+        Assert.True(p.B.Calls.TheirVideoOn, "the person who answered does not see the caller");
+    }
+
+    [Fact]
+    public async Task Answering_a_voice_call_brings_no_camera_up()
+    {
+        var p = new Pair();
+
+        await p.ConnectAsync();
+        await Pair.Settle();
+
+        Assert.False(p.B.Calls.Current?.WithVideo);
+        Assert.False(p.A.Calls.VideoOn || p.B.Calls.VideoOn);
+        Assert.Equal(0, p.A.Video.Starts);
+        Assert.Equal(0, p.B.Video.Starts);
+    }
+
+    /// <summary>A camera that will not open on the answering phone leaves that side a voice call, as on the caller's.</summary>
+    [Fact]
+    public async Task A_video_call_answered_where_the_camera_will_not_open_is_voice_on_that_side()
+    {
+        var p = new Pair();
+        p.B.Video.WillStart = false;
+
+        await p.A.Calls.CallAsync(p.B.Tag, withVideo: true);
+        await Pair.Settle();
+        await p.B.Calls.AnswerAsync();
+        await WaitUntil(() => p.A.Calls.VideoOn && p.B.Calls.TheirVideoOn);
+        await Pair.Settle();
+
+        Assert.Equal(CallState.Connected, p.B.Calls.Current?.State);
+        Assert.False(p.B.Calls.VideoOn);
+        Assert.False(p.A.Calls.TheirVideoOn, "the caller must never hear about a camera that never opened");
+        Assert.True(p.A.Calls.VideoOn);
+        Assert.True(p.B.Calls.TheirVideoOn);
+    }
+
+    private static async Task WaitUntil(Func<bool> done)
+    {
+        var until = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (!done() && DateTime.UtcNow < until) await Task.Delay(20);
+    }
+
     // ── the worst one: intent outliving the device ─────────────────────────
 
     /// <summary>

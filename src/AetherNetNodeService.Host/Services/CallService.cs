@@ -331,7 +331,8 @@ public sealed class CallService : IDisposable
 
         var voice = Voice();
         _ending = null;
-        Current = await voice.PlaceAsync(peerTag, Offered, cancellationToken).ConfigureAwait(false);
+        // A video call says so in its offer: the phone it rings shows it as one, and turns its own camera on as it answers.
+        Current = await voice.PlaceAsync(peerTag, Offered, withVideo, cancellationToken).ConfigureAwait(false);
 
         // The media key is NOT sent here. The offer is very often the first thing this pair has ever
         // encrypted to each other, and the far side has no session until it decrypts that offer —
@@ -448,6 +449,24 @@ public sealed class CallService : IDisposable
         T($"answered {PeerTag}");
         WatchForThemLeaving(session);
         Raise();
+
+        // Offered as a video call, which the ring said before anyone picked up: this phone's camera comes on now it has
+        // answered, as the caller's does as it connects. Only the caller's ever did, so the person answering a video
+        // call was seen by nobody (AngelDust, 2026-12-12: 0 frames sent in a whole video call). Not waited for here, so
+        // the answer goes back at once; a refusal leaves this side a voice call, the same fallback as the caller's.
+        if (session.WithVideo) _ = CameraOnAsAnsweredAsync();
+    }
+
+    private async Task CameraOnAsAnsweredAsync()
+    {
+        try
+        {
+            await SetVideoAsync(true).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "turning the camera on for a video call answered here");
+        }
     }
 
     public async Task DeclineAsync(CancellationToken cancellationToken = default)
@@ -1467,8 +1486,8 @@ public sealed class CallService : IDisposable
         Current = session;
         _startedAt = DateTime.UtcNow;   // a call that is never answered still happened
         _ending = null;
-        T($"incoming call from {session.CallerUhid}");
-        _audio.StartRinging(session.CallerUhid);
+        T($"incoming {(session.WithVideo ? "video " : "")}call from {session.CallerUhid}");
+        _audio.StartRinging(session.CallerUhid, session.WithVideo);
         _ = StopRingingWhenItIsOverAsync(session);
         Raise();
     }

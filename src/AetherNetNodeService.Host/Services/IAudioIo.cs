@@ -46,6 +46,12 @@ public interface IAudioIo
     /// </summary>
     void StartRinging(string callerTag);
 
+    /// <summary>
+    /// Ring for a call that says whether it is a video call, so the ring can say so before anyone answers: answering a
+    /// video call turns this phone's camera on. A host whose ring cannot say it rings as for any call.
+    /// </summary>
+    void StartRinging(string callerTag, bool withVideo) => StartRinging(callerTag);
+
     /// <summary>Stop ringing — answered, declined, or the caller gave up.</summary>
     void StopRinging();
 

@@ -554,6 +554,7 @@ namespace AetherNet.Voice.Models
         public string Codec { get; set; } = default!;
         public int SampleRateHz { get; set; }
         public int FrameDurationMs { get; set; }
+        public bool WithVideo { get; set; }
         public global::System.DateTime CreatedAt { get; set; }
         public global::System.DateTime? ConnectedAt { get; set; }
         public global::System.DateTime? EndedAt { get; set; }

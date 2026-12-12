@@ -38,14 +38,20 @@ public static class AetherIncomingCall
     private static Vibrator? _vibrator;
 
     /// <summary>Ring the phone for a call from <paramref name="callerTag"/>.</summary>
-    public static void Show(string callerTag)
+    public static void Show(string callerTag) => Show(callerTag, withVideo: false);
+
+    /// <summary>
+    /// Ring the phone for a call from <paramref name="callerTag"/>, saying so when it is a video call: answering one turns
+    /// this phone's camera on.
+    /// </summary>
+    public static void Show(string callerTag, bool withVideo)
     {
         var ctx = AndroidApp.Context;
 
         try
         {
             EnsureChannel(ctx);
-            PutUp(ctx, callerTag);
+            PutUp(ctx, callerTag, withVideo);
         }
         catch (Exception)
         {
@@ -57,7 +63,7 @@ public static class AetherIncomingCall
     }
 
     /// <summary>The call, over whatever the person is doing; tapping it opens Aether.</summary>
-    private static void PutUp(Context ctx, string callerTag)
+    private static void PutUp(Context ctx, string callerTag, bool withVideo)
     {
         // Tapping anywhere takes them to Aether, where the in-app banner has Answer and Decline.
         // Deliberately not action buttons that answer directly: answering needs the microphone
@@ -70,7 +76,7 @@ public static class AetherIncomingCall
             ctx, 0, aether, PendingIntentFlags.Immutable | PendingIntentFlags.UpdateCurrent);
 
         var notification = new NotificationCompat.Builder(ctx, ChannelId)
-            .SetContentTitle($"{callerTag} is calling")
+            .SetContentTitle(withVideo ? $"{callerTag} is video calling" : $"{callerTag} is calling")
             .SetContentText("Tap to answer on Aether.")
             .SetSmallIcon(global::Android.Resource.Drawable.StatSysPhoneCall)
             .SetPriority(NotificationCompat.PriorityMax)
