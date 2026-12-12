@@ -1372,7 +1372,7 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     {
         if (network is null) return null;
 
-        var socket = new Socket(AddressFamily.InterNetworkV6, SocketType.Dgram, ProtocolType.Udp);
+        var socket = new Socket(AddressFamily.InterNetworkV6, System.Net.Sockets.SocketType.Dgram, ProtocolType.Udp);
         if (TryBindSocket(network, socket, out var why)) return socket;
 
         socket.Dispose();
