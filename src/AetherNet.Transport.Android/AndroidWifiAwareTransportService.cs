@@ -1184,7 +1184,7 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
         while (!link.Closing.IsCancellationRequested)
         {
             try { await link.Lanes.Ready.WaitAsync(TimeSpan.FromSeconds(5), link.Closing).ConfigureAwait(false); }
-            catch (OperationCanceledException) { return; }
+            catch (System.OperationCanceledException) { return; }
 
             if (!link.Lanes.TryTake(out var frame)) continue;
 
