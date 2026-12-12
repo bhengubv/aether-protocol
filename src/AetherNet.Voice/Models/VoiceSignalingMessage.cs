@@ -54,6 +54,16 @@ public sealed class VoiceSignalingMessage
     /// <summary>For <see cref="SignalingKind.Answer"/>: sample rate the callee will encode at. 0 for other kinds.</summary>
     public int SampleRateHz { get; set; }
 
+    /// <summary>
+    /// The voice frame, in milliseconds. In an <see cref="SignalingKind.Offer"/>, the longest frame the caller sends and
+    /// plays; in an <see cref="SignalingKind.Answer"/>, the frame both phones use from then on. 0 — and absent from the
+    /// JSON — for other kinds and from a phone that predates it, which uses
+    /// <see cref="AetherNet.Constants.ProtocolConstants.VoiceFrameDurationMs"/>; written only when set, so every other
+    /// message is the bytes it always was, and a port that does not know it reads past it.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public int FrameDurationMs { get; set; }
+
     /// <summary>For <see cref="SignalingKind.Hangup"/> and <see cref="SignalingKind.Timeout"/>: reason code.</summary>
     public HangupReason Reason { get; set; } = HangupReason.Unknown;
 

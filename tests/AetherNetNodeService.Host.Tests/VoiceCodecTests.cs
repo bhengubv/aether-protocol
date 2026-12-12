@@ -124,6 +124,42 @@ public class VoiceCodecTests
         Assert.Equal(codec.FrameSamples, concealed.Length);
     }
 
+    // ── A frame plays at its own length ───────────────────────────────────────
+
+    /// <summary>
+    /// A call agrees its frame in the offer and answer, but a frame from a phone still on twenty milliseconds, or one sent
+    /// before the answer arrived, is still speech. A decoder sized to its own frame refused every frame of the other
+    /// length, and the person heard nothing.
+    /// </summary>
+    [Theory]
+    [InlineData(40, 20)]
+    [InlineData(20, 40)]
+    [InlineData(40, 40)]
+    public void A_frame_plays_at_its_own_length_whatever_the_codec_playing_it(int sentMs, int playedOnMs)
+    {
+        using var sender = new OpusVoiceCodec(frameDurationMs: sentMs);
+        using var player = new OpusVoiceCodec(frameDurationMs: playedOnMs);
+
+        var decoded = player.Decode(sender.Encode(AFrameOfSpeech(sender.FrameSamples)));
+
+        Assert.Equal(sender.FrameSamples, decoded.Length);
+    }
+
+    /// <summary>A second of speech in forty-millisecond frames is twenty-five packets, and still inside the bitrate.</summary>
+    [Fact]
+    public void Forty_millisecond_frames_carry_a_second_of_speech_in_twenty_five_packets()
+    {
+        using var codec = new OpusVoiceCodec(frameDurationMs: 40);
+        var packets = 1000 / codec.FrameDurationMs;
+        var total = 0;
+
+        for (var f = 0; f < packets; f++)
+            total += codec.Encode(AFrameOfSpeech(codec.FrameSamples, f * codec.FrameSamples)).Length;
+
+        Assert.Equal(25, packets);
+        Assert.True(total * 8 < 40_000, $"{total * 8} bps over one second of speech in 40 ms frames");
+    }
+
     // ── Both ends must agree ──────────────────────────────────────────────────
 
     /// <summary>

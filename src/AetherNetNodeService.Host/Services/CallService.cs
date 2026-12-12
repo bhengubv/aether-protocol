@@ -71,11 +71,11 @@ public sealed class CallService : IDisposable
     /// Frames waiting to go out, and the single task draining them.
     ///
     /// <para>
-    /// Four frames is 80ms. It was sixteen — a third of a second — chosen to ride out a radio that
-    /// stalls. Measured, this radio does not stall: it takes fifty frames a second at under a
-    /// millisecond each. So that depth absorbed nothing and was simply delay a listener heard, on top
-    /// of the capture buffer, the playback buffer and the time on air. Deep enough to cover a
-    /// scheduling hiccup, shallow enough that nobody waits for it.
+    /// 80ms of speech: four frames of twenty, two of forty. It was sixteen frames — a third of a second —
+    /// chosen to ride out a radio that stalls. Measured, this radio does not stall: it takes fifty frames
+    /// a second at under a millisecond each. So that depth absorbed nothing and was simply delay a
+    /// listener heard, on top of the capture buffer, the playback buffer and the time on air. Deep enough
+    /// to cover a scheduling hiccup, shallow enough that nobody waits for it.
     /// </para>
     ///
     /// <para>
@@ -89,7 +89,7 @@ public sealed class CallService : IDisposable
     /// </summary>
     private Channel<(Guid CallId, byte[] Payload, uint Sequence)>? _outgoing;
     private Task? _pump;
-    private const int OutgoingFrameQueue = 4;
+    private const int OutgoingQueueMs = 80;
     private bool _disposed;
 
     /// <summary>
@@ -1031,8 +1031,15 @@ public sealed class CallService : IDisposable
         var linkBps = _radio?.LinkBandwidthBps ?? 0;
         var bitrate = OpusVoiceCodec.BitrateFor(linkBps);
 
+        // The frame the call agreed in its offer and answer: forty milliseconds between two phones that offer it, half the
+        // packets of twenty for the same speech; twenty with a phone that predates the offer (VoiceCallService.AgreedFrameMs).
+        var frameMs = Current?.FrameDurationMs is { } agreed && OpusVoiceCodec.IsSupportedFrameDuration(agreed)
+            ? agreed
+            : OpusVoiceCodec.DefaultFrameDurationMs;
+
         _codec?.Dispose();
-        _codec = new OpusVoiceCodec(bitrateBps: bitrate);
+        _codec = new OpusVoiceCodec(frameDurationMs: frameMs, bitrateBps: bitrate);
+        T($"speaking in {frameMs} ms frames");
 
         // Their voice is played from its own task, never on the radio's thread (VoicePlayout says why).
         if (Interlocked.Exchange(ref _playout, null) is { } stale) await stale.DisposeAsync().ConfigureAwait(false);
@@ -1053,7 +1060,7 @@ public sealed class CallService : IDisposable
         // One queue and one sender per call. DropOldest is what keeps the microphone from outrunning
         // the radio without ever blocking the capture thread or growing without limit.
         _outgoing = Channel.CreateBounded<(Guid, byte[], uint)>(
-            new BoundedChannelOptions(OutgoingFrameQueue)
+            new BoundedChannelOptions(Math.Max(2, OutgoingQueueMs / _codec.FrameDurationMs))
             {
                 FullMode = BoundedChannelFullMode.DropOldest,
                 SingleReader = true,

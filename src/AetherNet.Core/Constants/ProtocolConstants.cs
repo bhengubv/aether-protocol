@@ -114,8 +114,22 @@ public static class ProtocolConstants
     /// <summary>Maximum jitter buffer depth before dropping old frames (ms).</summary>
     public const int JitterBufferMaxMs = 200;
 
-    /// <summary>Voice codec frame duration (ms).</summary>
+    /// <summary>
+    /// Voice codec frame duration (ms) of a call whose other phone did not say which it uses: every phone before
+    /// 2026-12-12, the other language ports, and group calls, which have no offer to say it in.
+    /// </summary>
     public const int VoiceFrameDurationMs = 20;
+
+    /// <summary>
+    /// The voice frame a phone offers in a call, and uses when the other phone offers or answers it too (ms).
+    /// </summary>
+    /// <remarks>
+    /// Each frame is its own packet, and a 20 ms frame of speech — about 48 bytes of Opus — carried about 124 bytes of
+    /// headers and encryption, then TCP, IPv6 and Wi-Fi framing: some 290 bytes on the air, fifty times a second, about
+    /// seven times the codec's own rate (PixieDust and AngelDust over Wi-Fi Aware, 2026-12-12). Forty milliseconds
+    /// halves the packets for 20 ms more delay.
+    /// </remarks>
+    public const int PreferredVoiceFrameDurationMs = 40;
 
     // ── Video (Phase 7) ───────────────────────────────────────────────
     /// <summary>Target video frame duration at 30fps (ms).</summary>

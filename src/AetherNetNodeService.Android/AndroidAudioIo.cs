@@ -86,6 +86,9 @@ public sealed class AndroidAudioIo : IAudioIo, IDisposable
         }
     }
 
+    /// <summary>How much sound the speaker holds ahead of playing it, in milliseconds.</summary>
+    private const int SpeakerHoldsMs = 40;
+
     public Task<bool> StartAsync(int sampleRateHz, int frameDurationMs, CancellationToken cancellationToken = default)
     {
         lock (_gate)
@@ -102,12 +105,15 @@ public sealed class AndroidAudioIo : IAudioIo, IDisposable
             var minOut = AudioTrack.GetMinBufferSize(sampleRateHz, ChannelOut.Mono, Encoding.Pcm16bit);
             if (minIn <= 0 || minOut <= 0) return Task.FromResult(false);
 
-            // Two frames, not four. Every frame held here is 20ms a listener waits, and this sits on top
-            // of the send queue and the radio — the delay a person actually hears is the sum. The
-            // platform floor still wins where it is larger, which is the only reason for the Max.
+            // Forty milliseconds of sound out, not four frames. Every millisecond held here is one a listener waits,
+            // and this sits on top of the send queue and the radio — the delay a person actually hears is the sum. A
+            // write fills the buffer as it drains, so how late the next frame may be is the buffer's length in time
+            // whatever the frame: two frames of twenty or one of forty (a call agrees forty with a phone that offers
+            // it). In, two frames: a read waits for a whole frame, and a larger buffer only guards against overrun.
+            // The platform floor still wins where it is larger, which is the only reason for the Max.
             var frameBytes = frameSamples * 2;
             var inBuffer = Math.Max(minIn, frameBytes * 2);
-            var outBuffer = Math.Max(minOut, frameBytes * 2);
+            var outBuffer = Math.Max(minOut, Math.Max(frameBytes, sampleRateHz * SpeakerHoldsMs / 1000 * 2));
 
             try
             {

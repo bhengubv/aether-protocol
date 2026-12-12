@@ -26,7 +26,11 @@ public interface IVoiceCodec
     /// <param name="pcm">Linear-PCM samples, 16-bit mono, length = sample-rate × frame-duration / 1000.</param>
     byte[] Encode(ReadOnlySpan<short> pcm);
 
-    /// <summary>Decode one codec frame back to PCM. Output length is the frame size implied by <see cref="SampleRateHz"/> and <see cref="FrameDurationMs"/>.</summary>
+    /// <summary>
+    /// Decode one codec frame back to PCM. Output length is the frame's own: the length the encoded frame carries where
+    /// the codec writes it there (Opus, PCM), so a frame from a phone on another frame duration still plays; otherwise
+    /// the frame size implied by <see cref="SampleRateHz"/> and <see cref="FrameDurationMs"/>.
+    /// </summary>
     short[] Decode(ReadOnlySpan<byte> encoded);
 }
 

@@ -79,6 +79,7 @@ public sealed class VoiceCallService : IVoiceCallService
         };
         _calls[session.Id] = session;
 
+        // The longer frame is offered; the call stays on the frame every phone plays until the answer says both use it.
         var offered = await SendSignalingAsync(session, new VoiceSignalingMessage
         {
             Kind = SignalingKind.Offer,
@@ -86,6 +87,7 @@ public sealed class VoiceCallService : IVoiceCallService
             FromUhid = _sender.LocalUhid,
             ToUhid = calleeUhid,
             ProposedCodecs = proposedCodecs,
+            FrameDurationMs = ProtocolConstants.PreferredVoiceFrameDurationMs,
         }, cancellationToken).ConfigureAwait(false);
 
         if (!offered)
@@ -117,6 +119,7 @@ public sealed class VoiceCallService : IVoiceCallService
         session.State = CallState.Connected;
         session.ConnectedAt = DateTime.UtcNow;
 
+        // The frame agreed when the offer came in, said back so the caller uses it too.
         await SendSignalingAsync(session, new VoiceSignalingMessage
         {
             Kind = SignalingKind.Answer,
@@ -125,11 +128,23 @@ public sealed class VoiceCallService : IVoiceCallService
             ToUhid = session.CallerUhid,
             SelectedCodec = selectedCodec,
             SampleRateHz = sampleRateHz,
+            FrameDurationMs = session.FrameDurationMs,
         }, cancellationToken).ConfigureAwait(false);
 
-        _logger.LogInformation("Voice call {Id} answered with codec {Codec} @ {Rate}Hz", callId, selectedCodec, sampleRateHz);
+        _logger.LogInformation("Voice call {Id} answered with codec {Codec} @ {Rate}Hz, {Frame} ms frames",
+            callId, selectedCodec, sampleRateHz, session.FrameDurationMs);
         return true;
     }
+
+    /// <summary>
+    /// The voice frame a call uses, from what the other phone said: what it offered or answered, up to the frame this
+    /// phone offers; <see cref="ProtocolConstants.VoiceFrameDurationMs"/> when it said nothing, as every phone before
+    /// the offer carried one, or named a frame this phone does not play.
+    /// </summary>
+    internal static int AgreedFrameMs(int said) =>
+        said is 20 or 40 or 60
+            ? Math.Min(said, ProtocolConstants.PreferredVoiceFrameDurationMs)
+            : ProtocolConstants.VoiceFrameDurationMs;
 
     public Task DeclineAsync(Guid callId, HangupReason reason = HangupReason.Declined, CancellationToken cancellationToken = default)
         => HangupAsync(callId, reason, cancellationToken);
@@ -245,6 +260,7 @@ public sealed class VoiceCallService : IVoiceCallService
                     CallerUhid = body.FromUhid,
                     CalleeUhid = _sender.LocalUhid,
                     State = CallState.Incoming,
+                    FrameDurationMs = AgreedFrameMs(body.FrameDurationMs),
                 };
                 _calls[session.Id] = session;
                 IncomingCall?.Invoke(this, session);
@@ -257,11 +273,12 @@ public sealed class VoiceCallService : IVoiceCallService
                 {
                     session.Codec = body.SelectedCodec;
                     session.SampleRateHz = body.SampleRateHz;
+                    session.FrameDurationMs = AgreedFrameMs(body.FrameDurationMs);
                     session.State = CallState.Connected;
                     session.ConnectedAt = DateTime.UtcNow;
                     CallConnected?.Invoke(this, session);
-                    _logger.LogInformation("Voice call {Id} connected with codec {Codec} @ {Rate}Hz",
-                        session.Id, session.Codec, session.SampleRateHz);
+                    _logger.LogInformation("Voice call {Id} connected with codec {Codec} @ {Rate}Hz, {Frame} ms frames",
+                        session.Id, session.Codec, session.SampleRateHz, session.FrameDurationMs);
                 }
                 break;
             }

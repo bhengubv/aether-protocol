@@ -111,7 +111,7 @@ public sealed class SendLanesTests
 
         Assert.Equal(50 - PacketPriority.SpeechDepth, dropped);
         Assert.Equal(PacketPriority.SpeechDepth, lanes.Waiting(SendLane.RealTime));
-        Assert.Equal(Enumerable.Range(41, 10).Select(i => (byte)i), Drain(lanes));
+        Assert.Equal(Enumerable.Range(51 - PacketPriority.SpeechDepth, PacketPriority.SpeechDepth).Select(i => (byte)i), Drain(lanes));
     }
 
     [Fact]

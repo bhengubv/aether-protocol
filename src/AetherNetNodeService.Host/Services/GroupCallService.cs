@@ -912,8 +912,10 @@ public sealed class GroupCallService : IDisposable
         var people = Math.Max(2, _participants.Count + 1);
         var bitrate = OpusVoiceCodec.BitrateFor(linkBps <= 0 ? 0 : linkBps / (people - 1));
 
+        // Twenty-millisecond frames, deliberately: a group call has no offer and answer to agree the longer frame a 1:1 call
+        // uses (VoiceCallService.AgreedFrameMs), and the mixer sums every person's frames on one frame clock.
         _codec?.Dispose();
-        _codec = new OpusVoiceCodec(bitrateBps: bitrate);
+        _codec = new OpusVoiceCodec(frameDurationMs: AetherNet.Constants.ProtocolConstants.VoiceFrameDurationMs, bitrateBps: bitrate);
 
         _mixer?.Dispose();
         _mixer = new AudioMixer(_codec.FrameSamples);

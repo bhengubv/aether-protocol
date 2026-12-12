@@ -43,7 +43,11 @@ public class SendLaneTests
     public void Speech_too_old_to_hear_is_dropped()
     {
         Assert.True(PacketPriority.MayDropOldest(SendLane.RealTime));
-        Assert.Equal(10, PacketPriority.SpeechDepth);   // ten frames of 20 ms: the 200 ms the far side holds
+
+        // The 200 ms the far side holds, in the frames a call offers: five of forty.
+        Assert.Equal(AetherNet.Constants.ProtocolConstants.JitterBufferMaxMs,
+            PacketPriority.SpeechDepth * AetherNet.Constants.ProtocolConstants.PreferredVoiceFrameDurationMs);
+        Assert.Equal(5, PacketPriority.SpeechDepth);
     }
 
     /// <summary>Pictures get their own lane — just below speech, and above everything else.</summary>

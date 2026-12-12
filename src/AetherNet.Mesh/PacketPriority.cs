@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 
+using AetherNet.Constants;
 using AetherNet.Protocol;
 
 namespace AetherNet.Mesh;
@@ -111,15 +112,16 @@ public static class PacketPriority
     public const int Lanes = 5;
 
     /// <summary>
-    /// How many speech frames may wait to be sent before the oldest go: ten frames of twenty milliseconds, the same two
-    /// hundred milliseconds the far side holds before it plays.
+    /// How many speech frames may wait to be sent before the oldest go: the two hundred milliseconds the far side holds
+    /// before it plays, in the frames a call offers (<see cref="ProtocolConstants.PreferredVoiceFrameDurationMs"/>) — five
+    /// of forty milliseconds. A call on twenty-millisecond frames, with a phone that does not offer forty, keeps half that.
     /// </summary>
     /// <remarks>
     /// Speech was never dropped, on the reasoning that it is small enough not to need it. It is small, and on a link that
     /// stalls it still queues: seven seconds of it over Wi-Fi Aware, every frame delivered and played seconds late once
     /// the link came back (PixieDust and AngelDust, 2026-12-12). A frame older than this is no use to anyone listening.
     /// </remarks>
-    public const int SpeechDepth = 10;
+    public const int SpeechDepth = ProtocolConstants.JitterBufferMaxMs / ProtocolConstants.PreferredVoiceFrameDurationMs;
 
     /// <summary>
     /// Whether a lane may throw away its oldest to stay current, rather than growing without limit.

@@ -174,19 +174,38 @@ public sealed class OpusVoiceCodec : IVoiceCodec, IDisposable
     /// audio. On a mesh, frames <b>will</b> go missing.
     /// </para>
     /// </summary>
+    /// <remarks>
+    /// A frame is played at its own length, which Opus writes into the packet, not at this codec's. A call agrees its
+    /// frame in the offer and answer, but a frame from a phone still on twenty milliseconds, or one sent just before the
+    /// answer arrived, is still speech: a decoder sized to forty would refuse every twenty-millisecond frame, and one
+    /// sized to twenty every forty, and the person would hear nothing.
+    /// </remarks>
     public short[] Decode(ReadOnlySpan<byte> encoded)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
-        var pcm = new short[FrameSamples];
         if (encoded.IsEmpty)
         {
-            _decoder.Decode(null, pcm, FrameSamples);
-            return pcm;
+            var concealed = new short[FrameSamples];
+            _decoder.Decode(null, concealed, FrameSamples);
+            return concealed;
         }
 
-        _decoder.Decode(encoded, pcm, FrameSamples);
-        return pcm;
+        var samples = SamplesIn(encoded);
+        var pcm = new short[samples];
+        var decoded = _decoder.Decode(encoded, pcm, samples);
+        return decoded == samples ? pcm : pcm[..Math.Max(decoded, 0)];
+    }
+
+    /// <summary>How many samples a packet holds, as its own header says; this codec's frame when it will not say.</summary>
+    private int SamplesIn(ReadOnlySpan<byte> packet)
+    {
+        int samples;
+        try { samples = Concentus.Structs.OpusPacketInfo.GetNumSamples(packet, SampleRateHz); }
+        catch (Exception) { return FrameSamples; }
+
+        // Opus packets hold at most 120 ms; anything else is a packet that did not parse.
+        return samples > 0 && samples <= SampleRateHz * 120 / 1000 ? samples : FrameSamples;
     }
 
     public void Dispose()
