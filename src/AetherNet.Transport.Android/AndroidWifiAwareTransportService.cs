@@ -213,6 +213,14 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     /// </summary>
     public long MaxBandwidthBps => 50_000_000;
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// Fed by the writer of each link: how long each frame took to write, whether it went, and each video lane thrown
+    /// away. This radio had none, so it reported the silent meter's zero, and a call over Wi-Fi Aware never once heard
+    /// its link was working hard (2026-12-11).
+    /// </remarks>
+    public LinkQuality Quality { get; } = new();
+
     public bool IsLinked => !_peers.IsEmpty;
 
     public string? PeerTag => _peers.First;
@@ -984,6 +992,7 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     private async Task HandleSocketAsync(TcpClient client, DataPath? path, bool inbound, CancellationToken token)
     {
         KeepAlive(client.Client);
+        Tighten(client);
         var link = new PeerLink(client, client.GetStream(), RemoteAddress(client), inbound);
         _links[link] = 0;
         string? peer = null;
@@ -1006,6 +1015,9 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
                     peer = System.Text.Encoding.UTF8.GetString(frame, 5, frame.Length - 5);
                     var replaced = _peers.Set(peer, link);
                     if (path is not null) path.LinkedAt = Stopwatch.GetTimestamp();
+
+                    // From now on, what is sent to this peer waits in its lanes and one writer takes it in lane order.
+                    link.StartWriting(() => WriteLanesAsync(peer, link));
                     L(replaced is null ? "linked with " + peer : $"linked with {peer} again, on a newer connection");
                     PeerLinked?.Invoke(peer);
                     continue;
@@ -1097,12 +1109,28 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
             finally { _write.Release(); }
         }
 
+        /// <summary>What waits to be written to this peer, a queue per lane.</summary>
+        public SendLanes Lanes { get; } = new();
+
+        private readonly CancellationTokenSource _closing = new();
+        private int _writing;
+
+        /// <summary>Cancelled when the link closes: its writer stops.</summary>
+        public CancellationToken Closing => _closing.Token;
+
+        /// <summary>Start this link's one writer, once.</summary>
+        public void StartWriting(Func<Task> writer)
+        {
+            if (Interlocked.Exchange(ref _writing, 1) == 0) _ = Task.Run(writer);
+        }
+
         public long Sent() => Interlocked.Increment(ref _sent);
 
         public long Received() => Interlocked.Increment(ref _received);
 
         public void Close()
         {
+            try { _closing.Cancel(); } catch { /* already closed */ }
             try { client.Dispose(); } catch { /* already closed */ }
         }
     }
@@ -1110,7 +1138,7 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     // ── Sending ───────────────────────────────────────────────────────────────
 
     public Task<bool> SendAsync(byte[] data)
-        => _peers.First is { } peer ? SendToPeerAsync(peer, data) : Task.FromResult(false);
+        => Task.FromResult(_peers.First is { } peer && Queue(peer, data, SendLane.Interactive));
 
     /// <summary>
     /// Every phone linked over Aware right now, by the address its hello gave. Aware links to every phone near it that
@@ -1118,30 +1146,86 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     /// </summary>
     public IReadOnlyCollection<string> Peers => _peers.Peers;
 
-    /// <summary>To one linked phone, not to whichever linked first.</summary>
-    public Task<bool> SendToAsync(string peerAddress, byte[] data, SendLane lane) => SendToPeerAsync(peerAddress, data);
+    /// <summary>To one linked phone, not to whichever linked first, in the packet's own lane.</summary>
+    /// <remarks>
+    /// Queued, not written: the send returns at once and the link's writer takes it in lane order. Each send used to be
+    /// written to the socket here and waited for, the lane ignored, so voice waited behind pictures and a call that
+    /// allows two pictures in flight threw the rest away (PixieDust over Wi-Fi Aware, 2026-12-11).
+    /// </remarks>
+    public Task<bool> SendToAsync(string peerAddress, byte[] data, SendLane lane)
+        => Task.FromResult(Queue(peerAddress, data, lane));
 
-    private async Task<bool> SendToPeerAsync(string peer, byte[] data)
+    private bool Queue(string peer, byte[] data, SendLane lane)
     {
-        if (!_peers.TryGet(peer, out var link)) return false;
+        if (!_peers.TryGet(peer, out var link))
+        {
+            Quality.Record(data.Length, TimeSpan.Zero, sent: false);
+            return false;
+        }
 
+        var dropped = link.Lanes.Enqueue(data, lane);
+        if (dropped > 0 && lane == SendLane.Video)
+        {
+            // The pictures backed up: the whole lane goes, the far side waits for the next keyframe, and the strain
+            // says so, so the picture is made smaller and the call asks the camera for that keyframe now.
+            L($"▶ video to {peer} backed up — dropped {dropped} frames to the next keyframe");
+            Quality.RecordDropped(dropped);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// The one writer of a link: the next frame owed, in lane order, until the link closes. Each write is timed into the
+    /// link's quality, which is how long the wire takes to accept a frame: the measure everything sizes itself from.
+    /// </summary>
+    private async Task WriteLanesAsync(string peer, PeerLink link)
+    {
+        while (!link.Closing.IsCancellationRequested)
+        {
+            try { await link.Lanes.Ready.WaitAsync(TimeSpan.FromSeconds(5), link.Closing).ConfigureAwait(false); }
+            catch (OperationCanceledException) { return; }
+
+            if (!link.Lanes.TryTake(out var frame)) continue;
+
+            var started = Stopwatch.GetTimestamp();
+            try
+            {
+                await link.WriteAsync(frame).ConfigureAwait(false);
+                Quality.Record(frame.Length, Stopwatch.GetElapsedTime(started), sent: true);
+
+                // Counted, and said now and then, because a packet that leaves one phone and never appears on
+                // the other is otherwise indistinguishable from one that was never sent.
+                var count = link.Sent();
+                if (count <= 3 || count % 100 == 0) L($"▶ frame {count} to {peer}, {frame.Length}B");
+            }
+            catch (Exception ex)
+            {
+                // A write that fails means the socket is gone. Closing it ends its reader, which lets the peer
+                // go, rather than leaving a dead link that every later send is offered to.
+                Quality.Record(frame.Length, Stopwatch.GetElapsedTime(started), sent: false);
+                L($"could not send to {peer}: {ex.Message}");
+                link.Close();
+                return;
+            }
+        }
+    }
+
+    /// <summary>
+    /// A small send buffer, so a write waits while the radio is genuinely behind and the wait is measured, rather than
+    /// the kernel taking a megabyte and every write looking instant (the Wi-Fi Direct transport says how that was
+    /// found). NoDelay, because frames are already whole.
+    /// </summary>
+    private static void Tighten(TcpClient client)
+    {
         try
         {
-            await link.WriteAsync(data).ConfigureAwait(false);
-
-            // Counted, and said now and then, because a packet that leaves one phone and never appears on
-            // the other is otherwise indistinguishable from one that was never sent.
-            var count = link.Sent();
-            if (count <= 3 || count % 100 == 0) L($"▶ frame {count} to {peer}, {data.Length}B");
-            return true;
+            client.NoDelay = true;
+            client.SendBufferSize = 16 * 1024;
         }
-        catch (Exception ex)
+        catch (Exception)
         {
-            // A write that fails means the socket is gone. Closing it ends its reader, which lets the peer
-            // go, rather than leaving a dead link that every later send is offered to.
-            L($"could not send to {peer}: {ex.Message}");
-            link.Close();
-            return false;
+            // A refinement only; the link works without it.
         }
     }
 

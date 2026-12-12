@@ -92,7 +92,19 @@ public sealed class AndroidRadioMesh : RadioMesh
 
     protected override void NothingLinked() => AetherLinkService.Stop();
 
-    protected override void Handed(string line) => global::Android.Util.Log.Info("AetherBLE", line);
+    /// <summary>
+    /// Each packet handed to a radio, said for the first few and every two hundredth, and every one that did not go. It
+    /// was every packet: fifty voice frames a second and the pictures beside them, so the log turned over within
+    /// minutes and took everything else the service said with it (2026-12-11).
+    /// </summary>
+    protected override void Handed(string line)
+    {
+        var count = Interlocked.Increment(ref _handed);
+        if (count <= 20 || count % 200 == 0 || line.Contains("sent=False", StringComparison.Ordinal))
+            global::Android.Util.Log.Info("AetherBLE", $"{line} (#{count})");
+    }
+
+    private long _handed;
 
     /// <summary>How many times the phone would not say whether it has a network. Static, as the asking is.</summary>
     private static int _unreadableNetwork;
