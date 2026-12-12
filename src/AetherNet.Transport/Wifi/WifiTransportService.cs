@@ -41,7 +41,7 @@ namespace AetherNet.Transport.Wifi;
 /// touches the network, so there is no race and no negotiation.
 /// </para>
 /// </summary>
-public sealed class WifiTransportService : ITransportService, IDisposable
+public sealed class WifiTransportService : ITransportService, IMediaDatagrams, IDisposable
 {
     /// <summary>The multicast group announcements go to.</summary>
     /// <remarks>
@@ -122,12 +122,56 @@ public sealed class WifiTransportService : ITransportService, IDisposable
 
         public bool Dialling => Volatile.Read(ref _dialling) == 1;
 
+        /// <summary>
+        /// The pair's speech and pictures as datagrams, on the same port number the pair worked out for its connection
+        /// (UDP beside TCP): opened when the link is up, closed with the meeting.
+        /// </summary>
+        public AetherNet.Transport.Datagrams.MediaDatagramChannel? Media;
+
         public void Dispose()
         {
             try { Stop.Cancel(); } catch (Exception) { }
             try { Listener?.Stop(); } catch (Exception) { }
+            try { Media?.Dispose(); } catch (Exception) { }
             try { Stop.Dispose(); } catch (Exception) { }
         }
+    }
+
+    /// <summary>Each linked peer's datagram channel, to send its speech and pictures by (<see cref="IMediaDatagrams"/>).</summary>
+    private readonly ConcurrentDictionary<string, AetherNet.Transport.Datagrams.MediaDatagramChannel> _media =
+        new(StringComparer.Ordinal);
+
+    /// <inheritdoc />
+    public bool CanSendMedia(string peer) => _media.TryGetValue(peer, out var media) && media.CanSend(peer);
+
+    /// <inheritdoc />
+    public bool SendMedia(string peer, byte[] packet, bool speech) =>
+        _media.TryGetValue(peer, out var media) && media.Send(peer, packet, speech);
+
+    /// <summary>
+    /// The peer's link is up: carry its speech and pictures as datagrams too, once it shows it hears them. On the meeting's
+    /// own port number, which both phones worked out, to the address its connection came from.
+    /// </summary>
+    private void CarryMedia(Meet meet, string peer, TcpClient client)
+    {
+        if ((client.Client.RemoteEndPoint as IPEndPoint)?.Address is not { } them) return;
+
+        var media = meet.Media;
+        if (media is null)
+        {
+            media = new AetherNet.Transport.Datagrams.MediaDatagramChannel(PortFor(meet.Key), Say);
+            if (!media.Open())
+            {
+                media.Dispose();
+                return;
+            }
+
+            media.Received += (from, packet) => DataReceived?.Invoke(from, packet);
+            meet.Media = media;
+        }
+
+        media.Add(peer, new IPEndPoint(them, media.Port));
+        _media[peer] = media;
     }
 
     /// <summary>One live connection to a peer, and a gate so two sends never interleave on it.</summary>
@@ -529,6 +573,7 @@ public sealed class WifiTransportService : ITransportService, IDisposable
 
                 meet.Connected = true;   // this rendezvous is met — the dialer can stop sweeping
                 Say($"linked with {peer}");
+                CarryMedia(meet, peer, client);
                 PeerLinked?.Invoke(peer);
 
                 while (true)
@@ -547,6 +592,9 @@ public sealed class WifiTransportService : ITransportService, IDisposable
             if (peer is not null && link is not null && _peers.TryRemove(KeyValuePair.Create(peer, link)))
             {
                 Say($"link with {peer} ended — {link.ClosedBecause ?? ended}");
+
+                // No connection, no datagrams: media to this peer waits for the next link, and its channel goes with the meeting.
+                if (_media.TryRemove(peer, out var media)) media.Remove(peer);
 
                 // This pair's link is over. Forget the rendezvous so the next bring-up pass sets it up again
                 // rather than believing it is still kept — each pair is its own meeting, so dropping this one
@@ -854,6 +902,7 @@ public sealed class WifiTransportService : ITransportService, IDisposable
 
         foreach (var link in _peers.Values) link.Close("stopped");
         _peers.Clear();
+        _media.Clear();
 
         foreach (var meet in _meetings.Values) meet.Dispose();
         _meetings.Clear();

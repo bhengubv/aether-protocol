@@ -171,12 +171,12 @@ public sealed class TransportRadio : IRadio, IDisposable
 
     /// <inheritdoc />
     /// <remarks>
-    /// The lane is accepted and ignored: these transports queue in the operating system, where there
-    /// is one pipe and no way to reorder what is already in it. Saying so plainly beats pretending to
-    /// prioritise and quietly not doing it.
+    /// The lane decides only whether speech and pictures may go as datagrams (<see cref="SendToAsync"/>). Over the
+    /// connection, these transports queue in the operating system, where there is one pipe and no way to reorder what is
+    /// already in it. Saying so plainly beats pretending to prioritise and quietly not doing it.
     /// </remarks>
     public Task<bool> SendAsync(byte[] data, SendLane lane)
-        => _peer is { } peer ? SendToPeerAsync(peer, data) : Task.FromResult(false);
+        => _peer is { } peer ? SendToAsync(peer, data, lane) : Task.FromResult(false);
 
     /// <inheritdoc />
     /// <remarks>
@@ -187,7 +187,22 @@ public sealed class TransportRadio : IRadio, IDisposable
     {
         if (string.IsNullOrEmpty(peerAddress)) return Task.FromResult(false);
         var held = string.Equals(peerAddress, _peer, StringComparison.Ordinal) || _transport.IsConnected(peerAddress);
-        return held ? SendToPeerAsync(peerAddress, data) : Task.FromResult(false);
+        if (!held) return Task.FromResult(false);
+
+        // Speech and pictures as datagrams, to a peer that has shown it hears them: nothing waits behind a lost one, and
+        // nothing is acknowledged (MediaDatagramChannel says why). Everything else, and media the datagrams will not take,
+        // goes over the connection as before.
+        if (lane is SendLane.RealTime or SendLane.Video && _transport is IMediaDatagrams media && media.CanSendMedia(peerAddress))
+        {
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (media.SendMedia(peerAddress, data, speech: lane == SendLane.RealTime))
+            {
+                Quality.Record(data.Length, System.Diagnostics.Stopwatch.GetElapsedTime(started), sent: true);
+                return Task.FromResult(true);
+            }
+        }
+
+        return SendToPeerAsync(peerAddress, data);
     }
 
     private async Task<bool> SendToPeerAsync(string peer, byte[] data)

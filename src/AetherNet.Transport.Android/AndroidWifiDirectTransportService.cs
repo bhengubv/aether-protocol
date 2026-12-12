@@ -1118,6 +1118,7 @@ public sealed class AndroidWifiDirectTransportService
                     var who = peerUhid;
                     _ = Task.Run(() => PumpLanesAsync(who, link));
                     L($"linked with {peerUhid}");
+                    CarryMedia(peerUhid, client);
                     PeerLinked?.Invoke(peerUhid);
                     continue;
                 }
@@ -1139,8 +1140,52 @@ public sealed class AndroidWifiDirectTransportService
         {
             // The caller owns the socket. It disposed it here as well, which on the client path meant
             // the redial loop's `using` disposed something already gone.
-            if (peerUhid is not null) _peers.TryRemove(peerUhid, out _);
+            if (peerUhid is not null)
+            {
+                _peers.TryRemove(peerUhid, out _);
+
+                // No connection, no datagrams: media to this peer waits for its next link.
+                Volatile.Read(ref _media)?.Remove(peerUhid);
+            }
         }
+    }
+
+    // ── Speech and pictures as datagrams ───────────────────────────────────────
+
+    /// <summary>
+    /// A call's speech and pictures as datagrams beside each link's connection, on UDP <see cref="TcpPort"/>, to a peer
+    /// that has shown it hears them (<see cref="AetherNet.Transport.Datagrams.MediaDatagramChannel"/> says why). Opened
+    /// with the first link, on the owner and the clients alike; let go with the radio.
+    /// </summary>
+    private AetherNet.Transport.Datagrams.MediaDatagramChannel? _media;
+
+    private AetherNet.Transport.Datagrams.MediaDatagramChannel? Media()
+    {
+        if (Volatile.Read(ref _media) is { } open) return open;
+        if (_disposed) return null;
+
+        var media = new AetherNet.Transport.Datagrams.MediaDatagramChannel(TcpPort, L);
+        media.Received += (peer, packet) => DataReceived?.Invoke(peer, packet);
+        if (!media.Open())
+        {
+            media.Dispose();
+            return null;
+        }
+
+        if (Interlocked.CompareExchange(ref _media, media, null) is { } raced)
+        {
+            media.Dispose();
+            return raced;
+        }
+
+        return media;
+    }
+
+    /// <summary>A peer's link is up: carry its speech and pictures as datagrams too, to its address in the group, once it shows it hears them.</summary>
+    private void CarryMedia(string peer, TcpClient client)
+    {
+        if (client.Client.RemoteEndPoint is not IPEndPoint remote) return;
+        Media()?.Add(peer, new IPEndPoint(remote.Address, TcpPort));
     }
 
     // ── ITransportService send/query ────────────────────────────────────────────
@@ -1159,6 +1204,18 @@ public sealed class AndroidWifiDirectTransportService
             L($"▶ nowhere to send {data.Length}B — {peerUhid} is not one of the {_peers.Count} linked");
             Quality.Record(data.Length, TimeSpan.Zero, sent: false);
             return Task.FromResult(false);
+        }
+
+        // Speech and pictures as datagrams to a peer that has shown it hears them: nothing waits behind a lost one and
+        // nothing is acknowledged. What the datagrams will not take goes into its lane as before.
+        if (lane is SendLane.RealTime or SendLane.Video && Volatile.Read(ref _media) is { } media && media.CanSend(peerUhid))
+        {
+            var started = System.Diagnostics.Stopwatch.GetTimestamp();
+            if (media.Send(peerUhid, data, speech: lane == SendLane.RealTime))
+            {
+                Quality.Record(data.Length, Since(started), sent: true);
+                return Task.FromResult(true);
+            }
         }
 
         var queue = link.Lanes[(int)lane];
@@ -1374,6 +1431,7 @@ public sealed class AndroidWifiDirectTransportService
         try { _server?.Stop(); } catch { }
         foreach (var link in _peers.Values) link.Client.Dispose();
         _peers.Clear();
+        Interlocked.Exchange(ref _media, null)?.Dispose();
         if (_manager is not null && _channel is not null)
             _manager.RemoveGroup(_channel, null);
     }

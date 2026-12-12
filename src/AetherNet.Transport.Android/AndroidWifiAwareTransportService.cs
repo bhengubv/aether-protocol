@@ -706,6 +706,9 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
         /// <summary>The peer's address on this path once Android has said it, so losing the path can close what it carried.</summary>
         public byte[]? PeerAddress { get; set; }
 
+        /// <summary>The path's own network once it is up, for a socket that has to go out on it (speech and pictures as datagrams).</summary>
+        public Network? Network { get; set; }
+
         /// <summary>When a connection over this path finished its handshake, as a <see cref="Stopwatch"/> timestamp.</summary>
         public long? LinkedAt { get; set; }
 
@@ -730,6 +733,11 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
         var info = AwareInfo(capabilities);
         if (path.PeerAddress is null && info?.PeerIpv6Addr?.GetAddress() is { Length: 16 } peerAddress)
             path.PeerAddress = peerAddress;
+
+        // Kept for the datagrams a call's speech and pictures go as, which must leave on this path's own network. A link
+        // dialled in over a listening path finds it by the peer's address there (CarryMedia).
+        path.Network ??= network;
+        if (path.Listen && path.PeerAddress is { } listened) _listenNetworks[Convert.ToHexString(listened)] = network;
 
         // Capabilities are announced again whenever anything about the network changes, so this runs
         // many times per path. The first claim does the work; every later one finds the path taken.
@@ -791,6 +799,9 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     {
         try { path.Gone.Cancel(); } catch (ObjectDisposedException) { /* already let go */ }
         Unregister(path);
+
+        if (path.Listen && path.PeerAddress is { } listened && path.Network is { } network)
+            _listenNetworks.TryRemove(KeyValuePair.Create(Convert.ToHexString(listened), network));
 
         // A connection the listener accepted does not know which path it came over; the peer's address on
         // the path does. Only inbound ones: the dialled connection over a path is closed by its own token,
@@ -1160,6 +1171,7 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
                         // From now on, what is sent to this peer waits in its lanes and one writer takes it in lane order.
                         link.StartWriting(() => WriteLanesAsync(peer, link));
                         L(replaced is null ? "linked with " + peer : $"linked with {peer} again, on a newer connection");
+                        CarryMedia(peer, client, path);
                         PeerLinked?.Invoke(peer);
                         continue;
                     }
@@ -1196,6 +1208,9 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
             if (peer is not null && _peers.RemoveIfCurrent(peer, link))
             {
                 L("no longer linked with " + peer);
+
+                // No connection, no datagrams: media to this peer waits for its next link.
+                Volatile.Read(ref _media)?.Remove(peer);
 
                 // Unlinked, so a path to it is worth asking for again, and saying so if it is linked again.
                 _alreadyLinkedSaid.TryRemove("subscriber:" + peer, out _);
@@ -1302,6 +1317,69 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
         }
     }
 
+    // ── Speech and pictures as datagrams ──────────────────────────────────────
+
+    /// <summary>
+    /// A call's speech and pictures as datagrams beside each link's connection, on UDP <see cref="TcpPort"/>, to a peer
+    /// that has shown it hears them (<see cref="AetherNet.Transport.Datagrams.MediaDatagramChannel"/> says why). Opened
+    /// with the first link, on either side; let go with the radio.
+    /// </summary>
+    private AetherNet.Transport.Datagrams.MediaDatagramChannel? _media;
+
+    /// <summary>Each listening path's own network, by the peer's address on it: a link the peer dialled in over finds its network here.</summary>
+    private readonly ConcurrentDictionary<string, Network> _listenNetworks = new(StringComparer.Ordinal);
+
+    private AetherNet.Transport.Datagrams.MediaDatagramChannel? Media()
+    {
+        if (Volatile.Read(ref _media) is { } open) return open;
+        if (_disposed) return null;
+
+        var media = new AetherNet.Transport.Datagrams.MediaDatagramChannel(TcpPort, L);
+        media.Received += (peer, packet) => DataReceived?.Invoke(peer, packet);
+        if (!media.Open())
+        {
+            media.Dispose();
+            return null;
+        }
+
+        if (Interlocked.CompareExchange(ref _media, media, null) is { } raced)
+        {
+            media.Dispose();
+            return raced;
+        }
+
+        return media;
+    }
+
+    /// <summary>
+    /// A peer's link is up: carry its speech and pictures as datagrams too, once it shows it hears them — to its address
+    /// on the path, from a socket on the path's own network, as the connection's own dial goes out (<see cref="DialAsync"/>).
+    /// </summary>
+    private void CarryMedia(string peer, TcpClient client, DataPath? path)
+    {
+        if (client.Client.RemoteEndPoint is not IPEndPoint remote) return;
+        if (Media() is not { } media) return;
+
+        var network = path?.Network;
+        if (network is null && remote.Address.GetAddressBytes() is { Length: 16 } bytes)
+            _listenNetworks.TryGetValue(Convert.ToHexString(bytes), out network);
+
+        media.Add(peer, new IPEndPoint(remote.Address, TcpPort), MediaSocketOn(network));
+    }
+
+    /// <summary>A datagram socket on the path's network, or null to send from the listening socket when it will not go there.</summary>
+    private Socket? MediaSocketOn(Network? network)
+    {
+        if (network is null) return null;
+
+        var socket = new Socket(AddressFamily.InterNetworkV6, SocketType.Dgram, ProtocolType.Udp);
+        if (TryBindSocket(network, socket, out var why)) return socket;
+
+        socket.Dispose();
+        L($"could not put the datagram socket on the Aware network ({why}); speech and pictures try the listening socket");
+        return null;
+    }
+
     // ── Sending ───────────────────────────────────────────────────────────────
 
     public Task<bool> SendAsync(byte[] data)
@@ -1328,6 +1406,18 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
         {
             Quality.Record(data.Length, TimeSpan.Zero, sent: false);
             return false;
+        }
+
+        // Speech and pictures as datagrams to a peer that has shown it hears them: nothing waits behind a lost one and
+        // nothing is acknowledged. What the datagrams will not take goes into its lane as before.
+        if (lane is SendLane.RealTime or SendLane.Video && Volatile.Read(ref _media) is { } media && media.CanSend(peer))
+        {
+            var started = Stopwatch.GetTimestamp();
+            if (media.Send(peer, data, speech: lane == SendLane.RealTime))
+            {
+                Quality.Record(data.Length, Stopwatch.GetElapsedTime(started), sent: true);
+                return true;
+            }
         }
 
         var dropped = link.Lanes.Enqueue(data, lane);
@@ -1497,6 +1587,10 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
         // The retries due go with the lifetime that was waiting on them, and what was said about links with it.
         _retriesDue.Clear();
         _alreadyLinkedSaid.Clear();
+
+        // And the datagrams: no links, nothing to send them to; the next link opens them again.
+        Interlocked.Exchange(ref _media, null)?.Dispose();
+        _listenNetworks.Clear();
 
         // Ends every dial, accept, read and pending retry; each connection closes as it does.
         try { lifetime.Cancel(); } catch (ObjectDisposedException) { /* already cancelled */ }
