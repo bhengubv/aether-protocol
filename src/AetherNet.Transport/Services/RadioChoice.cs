@@ -34,6 +34,15 @@ public readonly record struct RadioSpeed(string Name, bool IsLinked, long Measur
     /// behaves exactly as it always did.
     /// </remarks>
     public string? Transport { get; init; }
+
+    /// <summary>
+    /// How hard this radio is working now, 0 (comfortable) to 1 (failing): its link quality's strain.
+    /// </summary>
+    /// <remarks>
+    /// Only the carrying radio's counts. While it copes it keeps the traffic against a radio that has nothing but its
+    /// claim; once it is failing (<see cref="RadioChoice.Struggling"/>) it keeps nothing on a technicality.
+    /// </remarks>
+    public double Strain { get; init; }
 }
 
 /// <summary>
@@ -68,12 +77,51 @@ public static class RadioChoice
     public const double Wider = 1.25;
 
     /// <summary>
+    /// The strain at which the radio carrying the traffic stops being given the benefit of the doubt.
+    /// </summary>
+    /// <remarks>
+    /// The 0.6 at which a call halves its picture and a dropped frame reads as strain. Below it the carrying radio is
+    /// coping, and an idle radio's claim does not take the traffic from it. At or above it the carrying radio's measured
+    /// floor is set against the others' figures, as it always was, so a failing link is still left.
+    /// </remarks>
+    public const double Struggling = 0.6;
+
+    /// <summary>
+    /// Whether the radio carrying the traffic keeps it against the one that would otherwise lead.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// Like against like. A radio that has carried has a measured figure, and that figure is a floor: what crossed,
+    /// which is what was offered to it, not what it could take. A radio that has carried nothing has only its claim.
+    /// Setting the one against the other always found the idle radio wider, so the traffic moved onto it, the radio it
+    /// left went quiet and was back to its own claim, and the traffic moved back. A video call went back and forth
+    /// between Wi-Fi and Wi-Fi Aware, about a megabit measured on the one against fifty or a hundred claimed by the
+    /// other, and every move cost the picture frames and a keyframe (PixieDust and AngelDust, 2026-12-12).
+    /// </para>
+    /// <para>
+    /// So a radio with only a claim is weighed against the carrying radio's claim. One that claims far more still takes
+    /// over, as Wi-Fi Direct arriving takes a call from BLE or LoRa, and having taken it keeps it: the radio it left
+    /// has only its claim then, and a smaller one.
+    /// </para>
+    /// </remarks>
+    private static bool Keeps(RadioSpeed holder, RadioSpeed challenger)
+    {
+        // Failing: its measured floor against whatever the others show, as it always was, so a bad link is still left.
+        if (holder.Strain >= Struggling) return challenger.Carries < holder.Carries * Wider;
+
+        var claimOnly = challenger.MeasuredBps <= 0 && holder.MeasuredBps > 0;
+        return claimOnly
+            ? challenger.AdvertisedBps < holder.AdvertisedBps * Wider
+            : challenger.Carries < holder.Carries * Wider;
+    }
+
+    /// <summary>
     /// The radios worth trying, best first.
     /// </summary>
     /// <param name="radios">Every radio on the phone.</param>
     /// <param name="carrying">
-    ///   Which one is carrying now, if any. It keeps the traffic unless something is clearly wider —
-    ///   see <see cref="Wider"/>.
+    ///   Which one is carrying now, if any. It keeps the traffic while it copes, unless something is clearly wider
+    ///   measured against measured or claim against claim — see <see cref="Wider"/> and <see cref="Struggling"/>.
     /// </param>
     /// <remarks>
     /// Everything linked is returned, not just the winner, so a send that fails on the best radio
@@ -90,7 +138,7 @@ public static class RadioChoice
         if (carrying is { Length: > 0 }
             && linked.FirstOrDefault(r => string.Equals(r.Name, carrying, StringComparison.Ordinal))
                 is { Name.Length: > 0 } holder
-            && linked[0].Carries < holder.Carries * Wider)
+            && Keeps(holder, linked[0]))
         {
             linked.Remove(holder);
             linked.Insert(0, holder);
@@ -148,7 +196,7 @@ public static class RadioChoice
             && ordered.FirstOrDefault(r => string.Equals(r.Name, carrying, StringComparison.Ordinal))
                 is { Name.Length: > 0 } holder
             && Mutual(holder) == Mutual(ordered[0])
-            && ordered[0].Carries < holder.Carries * Wider)
+            && Keeps(holder, ordered[0]))
         {
             ordered.Remove(holder);
             ordered.Insert(0, holder);

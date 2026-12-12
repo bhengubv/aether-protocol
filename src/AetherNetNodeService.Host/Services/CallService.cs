@@ -1737,7 +1737,7 @@ public sealed class CallService : IDisposable
     private int _videoDroppedHere;
     private int _videoIn;
 
-    // The link's own count of frames it threw away, when last looked at; what was sent the second before; and what the
+    // The radios' count of frames they threw away, when last looked at; what was sent the second before; and what the
     // other phone last said arrived, and when.
     private long _linkDropsSeen;
     private int _videoOutBefore;
@@ -1770,7 +1770,7 @@ public sealed class CallService : IDisposable
 
         var linkDrops = _radio?.LinkDrops ?? 0;
         var droppedOnLink = linkDrops >= _linkDropsSeen ? (int)Math.Min(linkDrops - _linkDropsSeen, int.MaxValue) : 0;
-        _linkDropsSeen = linkDrops;   // a new link counts from nothing again
+        _linkDropsSeen = linkDrops;   // it only rises; a smaller count is another radio mesh, counted from there
 
         // Their picture is arriving: say how much of it, so their phone can tell whether it is getting through.
         if (arrived > 0 && PeerTag is { Length: > 0 } peer) _ = TellVideoArrivedAsync(peer, arrived);

@@ -373,13 +373,20 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// Every radio's count added together, linked or not, so it only ever rises, and only by what was newly thrown away.
+    /// It was the carrying radio's own count: when a call moved from Wi-Fi Aware to Wi-Fi it fell to Wi-Fi's, and when it
+    /// moved back it rose by everything Aware had ever dropped, which the call read as that many frames lost that second.
+    /// 56 frames dropped in a minute were counted as 147, each count halved the picture, and the camera went off 32
+    /// seconds into the call (PixieDust and AngelDust, 2026-12-12).
+    /// </remarks>
     public long LinkDrops
     {
         get
         {
-            foreach (var r in Candidates())
-                if (r.IsLinked) return r.Quality.Dropped;
-            return 0;
+            long total = 0;
+            foreach (var r in _order) total += r.Quality.Dropped;
+            return total;
         }
     }
 
@@ -894,6 +901,9 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
             {
                 // Tag each radio with its transport so the choice can prefer one the peer also carries.
                 Transport = TransportCapability.TagFor(r.Name),
+
+                // And how hard it is working, so the one carrying keeps the traffic while it copes.
+                Strain = r.IsLinked ? r.Quality.Strain() : 0,
             });
 
         var order = RadioChoice.Order(speeds, _carrying, EffectivePeerTransports());

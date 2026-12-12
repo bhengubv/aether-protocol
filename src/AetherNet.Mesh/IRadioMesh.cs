@@ -55,8 +55,9 @@ public interface IRadioMesh
     double LinkStrain => 0;
 
     /// <summary>
-    /// How many frames the carrying link has thrown away rather than sent, since it was made: a call watches it rise
-    /// to ask its camera for a fresh picture at once, rather than leave the far side waiting for the next one.
+    /// How many frames the radios have thrown away rather than sent, all of them together and only ever rising: a call
+    /// watches it rise to ask its camera for a fresh picture at once, rather than leave the far side waiting for the next
+    /// one. Every radio's, not the carrying one's, so traffic moving to another radio is never read as frames lost.
     /// </summary>
     long LinkDrops => 0;
 

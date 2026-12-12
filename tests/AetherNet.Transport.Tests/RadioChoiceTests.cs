@@ -29,6 +29,9 @@ public class RadioChoiceTests
     private static RadioSpeed Lora(bool linked = true, long measured = 0) =>
         new("LoRa", linked, measured, 300);
 
+    private static RadioSpeed Aware(bool linked = true, long measured = 0) =>
+        new("Wi-Fi Aware", linked, measured, 50_000_000);
+
     // ── Best, not first ───────────────────────────────────────────────────────
 
     /// <summary>
@@ -147,6 +150,70 @@ public class RadioChoiceTests
         Assert.Equal("BLE", best!.Value.Name);
     }
 
+    // ── Kept where it is carried well ─────────────────────────────────────────
+
+    /// <summary>
+    /// An idle radio's claim does not take a call from the radio carrying it.
+    /// </summary>
+    /// <remarks>
+    /// What the carrying radio has measured is a floor, what the call offered it: about a megabit. The idle radio has
+    /// only its claim, fifty megabits. Set against each other the claim always won, and a video call went back and forth
+    /// between Wi-Fi and Wi-Fi Aware until its camera turned off (PixieDust and AngelDust, 2026-12-12).
+    /// </remarks>
+    [Fact]
+    public void An_idle_radios_claim_does_not_take_a_call_from_the_radio_carrying_it()
+    {
+        var best = RadioChoice.Best([Aware(), Wifi(measured: 1_000_000)], carrying: "Wi-Fi");
+
+        Assert.Equal("Wi-Fi", best!.Value.Name);
+    }
+
+    /// <summary>A call moves up to a radio that claims clearly more, once, and does not move back.</summary>
+    [Fact]
+    public void A_call_moves_up_once_and_does_not_move_back()
+    {
+        // On Wi-Fi Aware, which has carried it: Wi-Fi claims twice as much, so the call moves up…
+        Assert.Equal("Wi-Fi",
+            RadioChoice.Best([Aware(measured: 1_000_000), Wifi()], carrying: "Wi-Fi Aware")!.Value.Name);
+
+        // …and once Wi-Fi has carried it, Aware's claim does not take it back.
+        Assert.Equal("Wi-Fi",
+            RadioChoice.Best([Aware(), Wifi(measured: 1_000_000)], carrying: "Wi-Fi")!.Value.Name);
+    }
+
+    /// <summary>
+    /// A trickle measured on a slow radio does not hold a call from one that claims far more.
+    /// </summary>
+    /// <remarks>
+    /// BLE carrying a few kilobits when Wi-Fi Direct comes up: claim is set against claim, Wi-Fi Direct's is twenty
+    /// thousand times BLE's, and the call moves, as it should.
+    /// </remarks>
+    [Fact]
+    public void A_trickle_does_not_hold_a_call_from_a_radio_that_claims_far_more()
+    {
+        var best = RadioChoice.Best([Ble(measured: 5_000), Direct()], carrying: "BLE");
+
+        Assert.Equal("Wi-Fi Direct", best!.Value.Name);
+    }
+
+    /// <summary>A radio that is failing gives the call up, even to one that claims less.</summary>
+    [Fact]
+    public void A_failing_radio_gives_the_call_up_even_to_one_that_claims_less()
+    {
+        var failing = Wifi(measured: 1_000_000) with { Strain = 0.9 };
+
+        Assert.Equal("Wi-Fi Aware", RadioChoice.Best([Aware(), failing], carrying: "Wi-Fi")!.Value.Name);
+    }
+
+    /// <summary>One that is coping, just short of failing, keeps it.</summary>
+    [Fact]
+    public void A_radio_short_of_failing_keeps_the_call()
+    {
+        var coping = Wifi(measured: 1_000_000) with { Strain = RadioChoice.Struggling - 0.01 };
+
+        Assert.Equal("Wi-Fi", RadioChoice.Best([Aware(), coping], carrying: "Wi-Fi")!.Value.Name);
+    }
+
     // ── Capability-aware: prefer what the PEER can also carry ──────────────────
 
     private static RadioSpeed TDirect(bool linked = true, long measured = 0) =>
@@ -157,6 +224,9 @@ public class RadioChoiceTests
 
     private static RadioSpeed TAware(bool linked = true, long measured = 0) =>
         new("Wi-Fi Aware", linked, measured, 50_000_000) { Transport = TransportCapability.WifiAware };
+
+    private static RadioSpeed TWifi(bool linked = true, long measured = 0) =>
+        Wifi(linked, measured) with { Transport = TransportCapability.Wifi };
 
     private static IReadOnlySet<string> Carries(params string[] tags) =>
         new HashSet<string>(tags, StringComparer.Ordinal);
@@ -282,6 +352,20 @@ public class RadioChoiceTests
         RadioSpeed[] clearlyWider = [TDirect(measured: 30_000_000), TAware(measured: 90_000_000)];
         Assert.Equal("Wi-Fi Aware",
             RadioChoice.Best(clearlyWider, "Wi-Fi Direct", peer)!.Value.Name);
+    }
+
+    /// <summary>
+    /// Between two transports both phones have, an idle radio's claim does not take the call either.
+    /// </summary>
+    /// <remarks>Wi-Fi and Wi-Fi Aware, both carried by the other phone: PixieDust and AngelDust's own case.</remarks>
+    [Fact]
+    public void Within_the_mutual_group_an_idle_claim_does_not_take_the_call()
+    {
+        var peer = Carries(TransportCapability.Wifi, TransportCapability.WifiAware);
+
+        var best = RadioChoice.Best([TAware(), TWifi(measured: 1_000_000)], carrying: "Wi-Fi", peer);
+
+        Assert.Equal("Wi-Fi", best!.Value.Name);
     }
 
     /// <summary>The mutual leader leads and the rest follow it, never dropped.</summary>
