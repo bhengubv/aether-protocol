@@ -111,6 +111,18 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
     /// <summary>The peers the subscriber has found, by path key, so a later link can ask again for those with no path.</summary>
     private readonly ConcurrentDictionary<string, FoundPeer> _found = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// How often this phone's address is looked at for a rotation, to carry the new one to the advert and to every phone
+    /// linked already (<see cref="AnnounceIfRotated"/>). It rotates every fifteen minutes; seconds late is fine.
+    /// </summary>
+    private static readonly TimeSpan AddressCheckEvery = TimeSpan.FromSeconds(10);
+
+    /// <summary>The address in the advert now, under <see cref="_gate"/>; null before publishing.</summary>
+    private string? _advertised;
+
+    /// <summary>The one retry due for each subscriber path (<see cref="WifiAwareRetriesDue"/> says why one).</summary>
+    private readonly WifiAwareRetriesDue _retriesDue = new();
+
     private WifiAwareSession? _session;
     private PublishDiscoverySession? _publish;
     private SubscribeDiscoverySession? _subscribe;
@@ -353,14 +365,12 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
 
             // The rotating address rides in the service info, so a peer knows who it found before any
             // connection exists. It is a wire address, not an identity — who someone is only ever
-            // arrives later, inside the session.
-            var info = System.Text.Encoding.UTF8.GetBytes(_address());
+            // arrives later, inside the session. It is kept current as it rotates (AnnounceIfRotated).
+            var address = _address();
+            lock (_gate) _advertised = address;
 
             session.Publish(
-                new PublishConfig.Builder()
-                    .SetServiceName(ServiceName)!
-                    .SetServiceSpecificInfo(info)!
-                    .Build()!,
+                Advert(address),
                 new Published(this, attempt),
                 handler);
 
@@ -370,12 +380,89 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
                     .Build()!,
                 new Subscribed(this, attempt),
                 handler);
+
+            _ = KeepTheAddressCurrentAsync(attempt, Lifetime);
         }
         catch (Exception ex)
         {
             L("could not publish or subscribe: " + ex.Message);
         }
     }
+
+    private static PublishConfig Advert(string address) =>
+        new PublishConfig.Builder()
+            .SetServiceName(ServiceName)!
+            .SetServiceSpecificInfo(System.Text.Encoding.UTF8.GetBytes(address))!
+            .Build()!;
+
+    /// <summary>
+    /// Look at this phone's address every few seconds for as long as this attach lasts, and carry a rotation to the advert
+    /// and to the phones linked already.
+    /// </summary>
+    private async Task KeepTheAddressCurrentAsync(int attempt, CancellationToken lifetime)
+    {
+        while (!lifetime.IsCancellationRequested)
+        {
+            try { await Task.Delay(AddressCheckEvery, lifetime).ConfigureAwait(false); }
+            catch (System.OperationCanceledException) { return; }
+
+            if (_disposed || !_attach.IsCurrent(attempt)) return;
+            AnnounceIfRotated(attempt);
+        }
+    }
+
+    /// <summary>
+    /// This phone's address rotated: every phone linked already is told the new one over its link, then the advert
+    /// carries it.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The advert was set once, when publishing began, and never again, while the address rotates every fifteen minutes.
+    /// So it carried an address hours old: a phone finding this one under it could not see they were linked already
+    /// (found as VSEEM…, linked as G6CK…, PixieDust and AngelDust, 2026-12-12), and the advert said one fixed thing for as
+    /// long as the phone stayed attached.
+    /// </para>
+    /// <para>
+    /// The phones linked already hear it first, in the lane ahead of everything else, so the advert they are about to see
+    /// carries an address they know is this phone (<see cref="WifiAwarePeerLinks{TLink}.AlsoKnownAs"/>). Told after it,
+    /// they would ask this phone for a second data path every fifteen minutes, which is the churn that check stops.
+    /// </para>
+    /// </remarks>
+    private void AnnounceIfRotated(int attempt)
+    {
+        string now;
+        try { now = _address(); }
+        catch (Exception ex)
+        {
+            L("could not read this phone's address: " + ex.Message);
+            return;
+        }
+
+        PublishDiscoverySession? publish;
+        lock (_gate)
+        {
+            if (_disposed || !_attach.IsCurrent(attempt) || string.Equals(_advertised, now, StringComparison.Ordinal)) return;
+            _advertised = now;
+            publish = _publish;
+        }
+
+        var said = System.Text.Encoding.UTF8.GetBytes(EridPrefix + now);
+        var told = 0;
+        foreach (var peer in _peers.Peers)
+        {
+            if (!_peers.TryGet(peer, out var link)) continue;
+            link.Lanes.Enqueue(said, SendLane.Control);
+            told++;
+        }
+
+        try { publish?.UpdatePublish(Advert(now)); }
+        catch (Exception ex) { L("could not put the new address in the advert: " + ex.Message); }
+
+        L($"this phone's address rotated: the advert carries the new one, and {told} linked phone(s) were told it first");
+    }
+
+    /// <summary>What a link's first frame starts with, the sender's address after it; said again on the link as it rotates.</summary>
+    private const string EridPrefix = "ERID:";
 
     private sealed class Published(AndroidWifiAwareTransportService radio, int attempt) : DiscoverySessionCallback
     {
@@ -504,6 +591,9 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
         if (_disposed || !_attach.IsCurrent(attempt)) return;
         if (_paths.Contains(PathKey(peer, listen: false))) return;
         if (Session(listen: false) is not { } session) return;
+
+        // Asked afresh while a retry is due for the same path: the retry asks, and only one chain of them runs.
+        if (retries == 0 && _retriesDue.IsDue(PathKey(peer, listen: false))) return;
 
         // Linked already, over the path the other way round: no second one, and no hello that would make the peer ask
         // for its half of one (WifiAwarePeerLinks.NeedsPath). Found again or due a retry once that link ends, it is.
@@ -735,12 +825,15 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
         }
 
         var lifetime = Lifetime;
+        var ticket = _retriesDue.Schedule(path.Key);
         L($"asking again for {path.Key} in {delay.TotalSeconds:0} s");
         _ = Task.Run(async () =>
         {
             try { await Task.Delay(delay, lifetime).ConfigureAwait(false); }
             catch (System.OperationCanceledException) { return; }
 
+            // Only the retry still due: one scheduled since, for the same path, took its place.
+            if (!_retriesDue.TryTake(path.Key, ticket)) return;
             AskForPath(path.Peer, path.Attempt, retry, path.Address);
         });
     }
@@ -1037,24 +1130,31 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
             using var closeWhenGone = token.Register(link.Close);
 
             // Inside the try, so a hello that cannot be written still closes the socket rather than leaking it.
-            await link.WriteAsync(System.Text.Encoding.UTF8.GetBytes("ERID:" + _address())).ConfigureAwait(false);
+            await link.WriteAsync(System.Text.Encoding.UTF8.GetBytes(EridPrefix + _address())).ConfigureAwait(false);
 
             while (!token.IsCancellationRequested)
             {
                 var frame = await ReadFrameAsync(link.Stream).ConfigureAwait(false);
                 if (frame is null) break;
 
-                if (peer is null && frame.Length > 5 &&
-                    System.Text.Encoding.UTF8.GetString(frame, 0, 5) == "ERID:")
+                if (IsAddress(frame, out var said))
                 {
-                    peer = System.Text.Encoding.UTF8.GetString(frame, 5, frame.Length - 5);
-                    var replaced = _peers.Set(peer, link);
-                    if (path is not null) path.LinkedAt = Stopwatch.GetTimestamp();
+                    if (peer is null)
+                    {
+                        peer = said;
+                        var replaced = _peers.Set(peer, link);
+                        if (path is not null) path.LinkedAt = Stopwatch.GetTimestamp();
 
-                    // From now on, what is sent to this peer waits in its lanes and one writer takes it in lane order.
-                    link.StartWriting(() => WriteLanesAsync(peer, link));
-                    L(replaced is null ? "linked with " + peer : $"linked with {peer} again, on a newer connection");
-                    PeerLinked?.Invoke(peer);
+                        // From now on, what is sent to this peer waits in its lanes and one writer takes it in lane order.
+                        link.StartWriting(() => WriteLanesAsync(peer, link));
+                        L(replaced is null ? "linked with " + peer : $"linked with {peer} again, on a newer connection");
+                        PeerLinked?.Invoke(peer);
+                        continue;
+                    }
+
+                    // Linked already and saying its address rotated (AnnounceIfRotated, on that phone): this link answers to
+                    // the new one too. Never a packet, as a packet starts with its protocol version.
+                    if (_peers.AlsoKnownAs(peer, said)) L($"{peer} now goes by {said} too");
                     continue;
                 }
 
@@ -1112,6 +1212,19 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
         {
             // A backstop only; the link works without it.
         }
+    }
+
+    /// <summary>Whether a frame is a peer saying its address (<see cref="EridPrefix"/>), and the address it says.</summary>
+    /// <remarks>Asked of every frame, so a packet — which starts with its protocol version, never an 'E' — is told apart by its first byte.</remarks>
+    private static bool IsAddress(byte[] frame, out string address)
+    {
+        address = "";
+        if (frame.Length <= EridPrefix.Length || frame[0] != (byte)'E' ||
+            System.Text.Encoding.UTF8.GetString(frame, 0, EridPrefix.Length) != EridPrefix)
+            return false;
+
+        address = System.Text.Encoding.UTF8.GetString(frame, EridPrefix.Length, frame.Length - EridPrefix.Length);
+        return true;
     }
 
     private static byte[]? RemoteAddress(TcpClient client)
@@ -1366,7 +1479,12 @@ internal sealed class AndroidWifiAwareTransportService : IRadio, IDisposable
 
             (session, publish, subscribe, server) = (_session, _publish, _subscribe, _server);
             (_session, _publish, _subscribe, _server) = (null, null, null, null);
+            _advertised = null;
         }
+
+        // The retries due go with the lifetime that was waiting on them, and what was said about links with it.
+        _retriesDue.Clear();
+        _alreadyLinkedSaid.Clear();
 
         // Ends every dial, accept, read and pending retry; each connection closes as it does.
         try { lifetime.Cancel(); } catch (ObjectDisposedException) { /* already cancelled */ }

@@ -244,6 +244,10 @@ internal static class ServicesCore
         // The camera and the screen are the app's, and so is the recorder. A call here reaches them through the menu.
         services.AddSingleton<AppVideoIo>();
         services.AddSingleton<IVideoIo>(sp => sp.GetRequiredService<AppVideoIo>());
+
+        // The node's own hold on the Wi-Fi radio, the one Aether Aware asks before it scans: a call holds it while it runs
+        // (WifiScanHold says why). A node without one gets one nobody else reads, and nothing there scans.
+        services.AddSingleton(node.GetService<WifiScanHold>() ?? new WifiScanHold());
         services.AddSingleton<CallService>();
         services.AddSingleton<GroupCallService>();
         services.AddScoped<MeshLabService>();

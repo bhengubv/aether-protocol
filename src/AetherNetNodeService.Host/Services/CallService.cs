@@ -110,8 +110,10 @@ public sealed class CallService : IDisposable
         ChatService? chat = null,
         IRadioMesh? radio = null,
         ILoggerFactory? loggerFactory = null,
-        FastRadioService? fastRadio = null)
+        FastRadioService? fastRadio = null,
+        WifiScanHold? scanHold = null)
     {
+        _wifiHold = scanHold is null ? null : new WifiScanHold.Holder(scanHold, "a call");
         _store = store;
         _chat = chat;
         _me = me ?? throw new ArgumentNullException(nameof(me));
@@ -156,8 +158,22 @@ public sealed class CallService : IDisposable
     /// <summary>Running commentary on the call path, for the radio log.</summary>
     public event Action<string>? Trace;
 
-    /// <summary>The call in progress, or null when there is none.</summary>
-    public VoiceCallSession? Current { get; private set; }
+    /// <summary>
+    /// The call in progress, or null when there is none. While there is one, this phone's Wi-Fi radio is held on its
+    /// channels: a Wi-Fi scan for its own sake waits until the call is over (<see cref="WifiScanHold"/> says why).
+    /// </summary>
+    public VoiceCallSession? Current
+    {
+        get => _current;
+        private set
+        {
+            _current = value;
+            _wifiHold?.Set(value is not null);
+        }
+    }
+
+    private VoiceCallSession? _current;
+    private readonly WifiScanHold.Holder? _wifiHold;
 
     /// <summary>Who the call is with, from this phone's point of view.</summary>
     public string? PeerTag => Current is null ? null : Current.RemoteUhid(_me.AetherTag);
@@ -443,19 +459,20 @@ public sealed class CallService : IDisposable
     }
 
     /// <summary>
-    /// Hang up — stop talking first, then say goodbye.
+    /// Hang up — stop queueing speech, say goodbye, then stop the microphone.
     ///
     /// <para>
-    /// The order matters and used to be the other way round. A live call keeps the radio's queue full
-    /// of audio; sending the hangup while the microphone was still running put it behind half a second
-    /// of speech on a radio that was already behind, so the far phone stayed on the call — still
-    /// playing, still sending — long after this one had hung up, and sometimes never heard about it at
-    /// all.
+    /// The goodbye must not wait behind speech. It once joined the end of the radio's audio queue, so
+    /// the far phone stayed on the call — still playing, still sending — long after this one had hung
+    /// up, and sometimes never heard about it at all. That was fixed by stopping the microphone first.
     /// </para>
     ///
     /// <para>
-    /// Stopping the audio first empties the queue, so the one packet that actually matters goes out on
-    /// a clear radio.
+    /// It no longer has to wait for the microphone either. A call's control now has a lane of its own
+    /// that leaves ahead of speech, and the goodbye goes out over every radio linked to the other phone
+    /// (<c>PacketPriority.Lane</c>, <c>VoiceCallService</c>). Stopping the microphone took 0.58 s on
+    /// PixieDust and the goodbye waited for all of it (2026-12-12); now speech stops being queued, the
+    /// goodbye leaves, and only then does the microphone wind down.
     /// </para>
     /// </summary>
     public async Task HangUpAsync(HangupReason reason = HangupReason.Normal, CancellationToken cancellationToken = default)
@@ -479,16 +496,18 @@ public sealed class CallService : IDisposable
         // Each step is written, so a call that will not end says where it stopped.
         _log.LogInformation("hang up ({Reason}): ending a {State} call", reason, session.State);
 
-        // Silence first: stop the microphone and drop whatever is still queued for it.
+        // No more speech is queued: the queue closes, and the call is over for the microphone's frames once the goodbye
+        // below marks it ended. The few frames already queued leave behind the goodbye, in the lane after it.
         StopRinging();
         _audio.StopRinging();
-        try { await _audio.StopAsync().ConfigureAwait(false); } catch { }
         _outgoing?.Writer.TryComplete();
-        _log.LogInformation("hang up: the microphone is off");
 
         try { await Voice().HangupAsync(session.Id, reason, cancellationToken).ConfigureAwait(false); }
         catch (Exception ex) { _log.LogDebug(ex, "hangup"); }
         _log.LogInformation("hang up: the other phone has been told");
+
+        try { await _audio.StopAsync().ConfigureAwait(false); } catch { }
+        _log.LogInformation("hang up: the microphone is off");
 
         await EndAsync().ConfigureAwait(false);
         _log.LogInformation("hang up: the call is over");
@@ -1703,6 +1722,7 @@ public sealed class CallService : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _wifiHold?.Set(false);
         if (_radio is not null) _radio.PacketReceived -= OnPacket;
         if (_radio is not null) _radio.Changed -= OnLinkChanged;
         if (_video is not null) _video.CaptureChanged -= OnCaptureChanged;

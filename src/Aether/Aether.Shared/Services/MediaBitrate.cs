@@ -94,6 +94,15 @@ public static class MediaBitrate
     }
 
     /// <summary>
+    /// Whether moving the video encoder from <paramref name="current"/> to <paramref name="wanted"/> is a change the page
+    /// makes. The page leaves its encoder alone for a change smaller than a tenth of what it is running at
+    /// (<c>sizeToLink</c> in aether-video.js), so the app holds to the same rule or it believes a bitrate the encoder is
+    /// not running: it believed 1200 kbps while the encoder sat at 1095, and the next call started its cuts from
+    /// that 1200 (PixieDust, 2026-12-12).
+    /// </summary>
+    public static bool WorthChanging(int current, int wanted) => Math.Abs(wanted - current) >= current / 10.0;
+
+    /// <summary>
     /// What the voice encoder should be asked for. Protected as far as it can be, because a call with
     /// bad sound is a bad call and a call with no sound is not one.
     /// </summary>

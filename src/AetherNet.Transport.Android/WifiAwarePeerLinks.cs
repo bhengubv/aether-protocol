@@ -19,6 +19,9 @@ internal sealed class WifiAwarePeerLinks<TLink> where TLink : class
     private readonly object _gate = new();
     private readonly Dictionary<string, TLink> _links = new(StringComparer.Ordinal);
 
+    /// <summary>The addresses a linked peer has said it goes by since it linked, each to the address its link is kept under.</summary>
+    private readonly Dictionary<string, string> _alsoKnownAs = new(StringComparer.Ordinal);
+
     /// <summary>Whether no peer is linked.</summary>
     public bool IsEmpty
     {
@@ -77,7 +80,37 @@ internal sealed class WifiAwarePeerLinks<TLink> where TLink : class
     public bool NeedsPath(string? peer)
     {
         if (string.IsNullOrEmpty(peer)) return true;
-        lock (_gate) return !_links.ContainsKey(peer);
+        lock (_gate)
+        {
+            if (_links.ContainsKey(peer)) return false;
+            return !(_alsoKnownAs.TryGetValue(peer, out var linkedAs) && _links.ContainsKey(linkedAs));
+        }
+    }
+
+    /// <summary>
+    /// A linked peer now also goes by <paramref name="address"/>: its link stays kept under the address it linked with,
+    /// and <see cref="NeedsPath"/> knows it by either.
+    /// </summary>
+    /// <returns>True when this is news: the peer is linked and had not said this address before.</returns>
+    /// <remarks>
+    /// Every phone's address rotates every fifteen minutes, on the same clock, while a link is kept under the address the
+    /// peer gave when it linked. Its advert and its hellos carry the new address from then on, so without this a phone
+    /// linked for a quarter of an hour looks like a new one to ask a second data path of — the churn
+    /// <see cref="NeedsPath"/> is there to stop. A peer says its new address over its link as it rotates.
+    /// </remarks>
+    public bool AlsoKnownAs(string peer, string address)
+    {
+        if (string.IsNullOrEmpty(address) || string.Equals(peer, address, StringComparison.Ordinal)) return false;
+
+        lock (_gate)
+        {
+            if (!_links.ContainsKey(peer)) return false;
+            if (_alsoKnownAs.TryGetValue(address, out var was) && string.Equals(was, peer, StringComparison.Ordinal))
+                return false;
+
+            _alsoKnownAs[address] = peer;
+            return true;
+        }
     }
 
     /// <summary>
@@ -92,6 +125,12 @@ internal sealed class WifiAwarePeerLinks<TLink> where TLink : class
                 return false;
 
             _links.Remove(peer);
+
+            // The other addresses it went by go with it.
+            foreach (var address in _alsoKnownAs.Where(a => string.Equals(a.Value, peer, StringComparison.Ordinal))
+                         .Select(a => a.Key).ToArray())
+                _alsoKnownAs.Remove(address);
+
             return true;
         }
     }
@@ -103,6 +142,7 @@ internal sealed class WifiAwarePeerLinks<TLink> where TLink : class
         {
             var all = _links.Values.ToArray();
             _links.Clear();
+            _alsoKnownAs.Clear();
             return all;
         }
     }

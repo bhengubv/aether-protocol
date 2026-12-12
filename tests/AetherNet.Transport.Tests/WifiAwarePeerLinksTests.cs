@@ -175,4 +175,74 @@ public class WifiAwarePeerLinksTests
 
         Assert.True(links.NeedsPath(Peer));
     }
+
+    // ── A linked peer whose address rotates ──────────────────────────────────
+
+    private const string Rotated = "ERID-ROTATED";
+
+    /// <summary>
+    /// A linked peer whose address rotated, and said so over its link, is still a peer linked already: its advert and its
+    /// hellos carry the new address from then on, and every phone's address rotates every fifteen minutes on the same
+    /// clock. Without this, a link a quarter of an hour old looks like a new phone to ask a second data path of.
+    /// </summary>
+    [Fact]
+    public void A_peer_that_said_its_new_address_needs_no_second_path_under_it()
+    {
+        var links = new WifiAwarePeerLinks<Connection>();
+        links.Set(Peer, new Connection("first"));
+        Assert.True(links.NeedsPath(Rotated));
+
+        Assert.True(links.AlsoKnownAs(Peer, Rotated));
+
+        Assert.False(links.NeedsPath(Rotated));
+        Assert.False(links.NeedsPath(Peer));
+    }
+
+    [Fact]
+    public void Saying_the_same_address_twice_is_news_once()
+    {
+        var links = new WifiAwarePeerLinks<Connection>();
+        links.Set(Peer, new Connection("first"));
+
+        Assert.True(links.AlsoKnownAs(Peer, Rotated));
+        Assert.False(links.AlsoKnownAs(Peer, Rotated));
+        Assert.False(links.AlsoKnownAs(Peer, Peer));
+    }
+
+    /// <summary>Only a linked peer can go by another address: a phone that is not linked has nothing to answer to it.</summary>
+    [Fact]
+    public void A_peer_not_linked_cannot_go_by_another_address()
+    {
+        var links = new WifiAwarePeerLinks<Connection>();
+
+        Assert.False(links.AlsoKnownAs(Peer, Rotated));
+        Assert.True(links.NeedsPath(Rotated));
+    }
+
+    /// <summary>The addresses a peer went by end with its link, so a path under any of them is worth asking for again.</summary>
+    [Fact]
+    public void The_addresses_a_peer_went_by_end_with_its_link()
+    {
+        var links = new WifiAwarePeerLinks<Connection>();
+        var only = new Connection("only");
+        links.Set(Peer, only);
+        links.AlsoKnownAs(Peer, Rotated);
+
+        Assert.True(links.RemoveIfCurrent(Peer, only));
+
+        Assert.True(links.NeedsPath(Rotated));
+    }
+
+    [Fact]
+    public void A_teardown_forgets_every_address_too()
+    {
+        var links = new WifiAwarePeerLinks<Connection>();
+        links.Set(Peer, new Connection("first"));
+        links.AlsoKnownAs(Peer, Rotated);
+
+        links.RemoveAll();
+        links.Set("ERID-SOMEONE-ELSE", new Connection("second"));
+
+        Assert.True(links.NeedsPath(Rotated));
+    }
 }

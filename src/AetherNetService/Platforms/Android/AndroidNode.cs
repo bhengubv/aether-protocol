@@ -62,9 +62,12 @@ internal static class AndroidNode
 
         // Aether Aware: one Bluetooth scan that takes every advert in the air, the Wi-Fi results, and this phone's
         // own position — and the same radio puts Quiet help's message back on the air. Registered before the node so
-        // Quiet help finds it; switched like a radio, and on until the person switches it off.
+        // Quiet help finds it; switched like a radio, and on until the person switches it off. Its Wi-Fi scans wait
+        // while a call holds the radio (WifiScanHold says why); the calls are handed the same hold (ServicesCore).
+        services.AddSingleton<AetherNetNodeService.Host.WifiScanHold>();
         services.AddSingleton(sp => new AndroidAwareRadio(
-            sp.GetService<ILoggerFactory>()?.CreateLogger("AetherAware")));
+            sp.GetService<ILoggerFactory>()?.CreateLogger("AetherAware"),
+            sp.GetRequiredService<AetherNetNodeService.Host.WifiScanHold>()));
         services.AddSingleton<IHelpRadio>(sp => sp.GetRequiredService<AndroidAwareRadio>());
         services.AddSingleton<AetherNetNodeService.Host.INodeAwareSource>(sp => sp.GetRequiredService<AndroidAwareRadio>());
 

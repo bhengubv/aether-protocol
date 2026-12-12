@@ -28,6 +28,7 @@
     <Compile Include="../../src/AetherNet.Transport.Android/WifiAwarePeerLinks.cs" Link="WifiAware/WifiAwarePeerLinks.cs" />
     <Compile Include="../../src/AetherNet.Transport.Android/WifiAwareAttachGate.cs" Link="WifiAware/WifiAwareAttachGate.cs" />
     <Compile Include="../../src/AetherNet.Transport.Android/WifiAwareRetry.cs" Link="WifiAware/WifiAwareRetry.cs" />
+    <Compile Include="../../src/AetherNet.Transport.Android/WifiAwareRetriesDue.cs" Link="WifiAware/WifiAwareRetriesDue.cs" />
   </ItemGroup>
 
 </Project>

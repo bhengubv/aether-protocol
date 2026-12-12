@@ -30,6 +30,28 @@ public sealed class CallEndsForBothTests
         Assert.Null(p.B.Calls.Current);
     }
 
+    /// <summary>
+    /// The goodbye does not wait for the microphone to wind down. Stopping it took 0.58 s on PixieDust, and the goodbye
+    /// waited behind all of it (2026-12-12).
+    /// </summary>
+    [Fact]
+    public async Task The_goodbye_leaves_before_the_microphone_has_finished_stopping()
+    {
+        var microphone = new SlowToStopAudio();
+        var p = new Pair(microphoneOfA: microphone);
+        await p.ConnectAsync();
+
+        var hangingUp = p.A.Calls.HangUpAsync();
+        await WaitUntil(() => p.B.Calls.Current is null, TimeSpan.FromSeconds(5));
+
+        Assert.Null(p.B.Calls.Current);
+        Assert.False(hangingUp.IsCompleted, "the other phone heard the goodbye only once the microphone here had stopped");
+
+        microphone.Stopped.SetResult();
+        await hangingUp;
+        Assert.Null(p.A.Calls.Current);
+    }
+
     [Fact]
     public async Task A_phone_that_has_gone_without_a_goodbye_ends_the_call_on_the_phone_still_there()
     {
@@ -275,12 +297,12 @@ public sealed class CallEndsForBothTests
         public AetherNetNodeService.Host.Data.AetherStore Store { get; } = AetherNetNodeService.Host.Data.AetherStore.InMemory();
         public CallService Calls { get; }
 
-        public Phone(string tag)
+        public Phone(string tag, IAudioIo? audio = null)
         {
             Me = new FakeIdentity(tag);
             Radio = new FakeRadioMesh(tag) { LinkBandwidthBps = 250_000_000 };
             Radio.Radios = [new RadioInfo("Wi-Fi Direct", true)];
-            Calls = new CallService(Me, Signal, new SilentAudio(), Video, store: Store, radio: Radio);
+            Calls = new CallService(Me, Signal, audio ?? new SilentAudio(), Video, store: Store, radio: Radio);
         }
 
         public string Tag => Me.AetherTag;
@@ -289,11 +311,12 @@ public sealed class CallEndsForBothTests
     /// <summary>Two phones linked to each other, each knowing who is at the other end of its link.</summary>
     private sealed class Pair
     {
-        public Phone A { get; } = new("AAAAA-11111");
+        public Phone A { get; }
         public Phone B { get; } = new("BBBBB-22222");
 
-        public Pair()
+        public Pair(IAudioIo? microphoneOfA = null)
         {
+            A = new Phone("AAAAA-11111", microphoneOfA);
             A.Radio.Peer = B.Radio;
             B.Radio.Peer = A.Radio;
             A.Radio.Link();
@@ -340,5 +363,29 @@ public sealed class CallEndsForBothTests
         public Task<bool> StartAsync(int s, int f, CancellationToken ct = default) => Task.FromResult(true);
         public void Play(short[] pcm) { }
         public Task StopAsync() { _ = FrameCaptured; return Task.CompletedTask; }
+    }
+
+    /// <summary>A microphone that takes as long to stop as the test says, as PixieDust's took 0.58 s.</summary>
+    private sealed class SlowToStopAudio : IAudioIo
+    {
+        public TaskCompletionSource Stopped { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool IsPresent => true;
+        public bool IsAvailable => true;
+        public string? UnavailableReason => null;
+        public bool IsRunning => !Stopped.Task.IsCompleted;
+        public bool SpeakerphoneOn { get; set; }
+        public bool CanSwitchSpeaker => true;
+
+        public event Action<short[]>? FrameCaptured;
+
+        public void StartRinging(string callerTag) { }
+        public void StopRinging() { }
+        public void HoldCall(string? peerTag) { }
+        public void ReleaseCall() { }
+        public Task<bool> EnsurePermissionAsync() => Task.FromResult(true);
+        public Task<bool> StartAsync(int s, int f, CancellationToken ct = default) => Task.FromResult(true);
+        public void Play(short[] pcm) { }
+        public Task StopAsync() { _ = FrameCaptured; return Stopped.Task; }
     }
 }

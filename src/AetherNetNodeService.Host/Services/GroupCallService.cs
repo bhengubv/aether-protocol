@@ -111,8 +111,10 @@ public sealed class GroupCallService : IDisposable
         IRadioMesh? radio = null,
         AetherStore? store = null,
         ILoggerFactory? loggerFactory = null,
-        ChatService? chat = null)
+        ChatService? chat = null,
+        WifiScanHold? scanHold = null)
     {
+        _wifiHold = scanHold is null ? null : new WifiScanHold.Holder(scanHold, "a group call");
         _me = me ?? throw new ArgumentNullException(nameof(me));
         _signal = signal ?? throw new ArgumentNullException(nameof(signal));
         _audio = audio ?? throw new ArgumentNullException(nameof(audio));
@@ -144,8 +146,23 @@ public sealed class GroupCallService : IDisposable
     /// <summary>Which call, so a second invitation cannot be mistaken for the first.</summary>
     public string? CallId { get; private set; }
 
-    /// <summary>True once this phone is in the call, as opposed to merely being invited to it.</summary>
-    public bool Joined { get; private set; }
+    /// <summary>
+    /// True once this phone is in the call, as opposed to merely being invited to it. While it is, this phone's Wi-Fi
+    /// radio is held on its channels: a Wi-Fi scan for its own sake waits until the call is over
+    /// (<see cref="WifiScanHold"/> says why).
+    /// </summary>
+    public bool Joined
+    {
+        get => _joined;
+        private set
+        {
+            _joined = value;
+            _wifiHold?.Set(value);
+        }
+    }
+
+    private bool _joined;
+    private readonly WifiScanHold.Holder? _wifiHold;
 
     /// <summary>True while a call is ringing here and has not been answered.</summary>
     public bool IsRinging { get; private set; }

@@ -346,6 +346,9 @@ public sealed class WebVideoIo : IVideoIo, IAsyncDisposable
         if (_capture == next) return;
         _capture = next;
 
+        // A camera that has stopped takes its bitrate with it: the page starts the next one at its own start.
+        if (next == CaptureState.Idle) _bitrateBps = 0;
+
         var listeners = CaptureChanged;
         listeners?.Invoke(next);
     }
@@ -444,6 +447,9 @@ public sealed class WebVideoIo : IVideoIo, IAsyncDisposable
 
             _self ??= DotNetObjectReference.Create(this);
 
+            // The page starts every camera at its own start, whatever the last one ended on.
+            _bitrateBps = 0;
+
             // The module reports Starting and then Capturing through ReceiveState, so the state is set
             // by what actually happened rather than by this method having returned.
             var started = false;
@@ -536,13 +542,19 @@ public sealed class WebVideoIo : IVideoIo, IAsyncDisposable
             return;
         }
 
-        if (wanted != current)
-            _log?.LogInformation("video: strain {Strain:0.00} moves the picture from {From} to {To} kbps", strain, current / 1000, wanted / 1000);
+        // A change the page would not make is not made here either, so what this believes is what the encoder runs.
+        if (!MediaBitrate.WorthChanging(current, wanted)) return;
 
+        _log?.LogInformation("video: strain {Strain:0.00} moves the picture from {From} to {To} kbps", strain, current / 1000, wanted / 1000);
         PostToPage(m => m.InvokeVoidAsync("sizeToLink", wanted).AsTask());
         _bitrateBps = wanted;
     }
 
+    /// <summary>
+    /// What the page's encoder runs at, as last asked; 0 until the first change, which is where the page starts every
+    /// camera (<see cref="MediaBitrate.VideoStartBps"/>). Back to 0 whenever the camera stops, so the next one starts
+    /// there too and not at whatever the last call ended on.
+    /// </summary>
     private volatile int _bitrateBps;
 
     /// <inheritdoc />

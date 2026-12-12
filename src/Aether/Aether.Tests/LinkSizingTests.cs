@@ -202,4 +202,65 @@ public class LinkSizingTests
         for (var second = 0; second < 15; second++) now = MediaBitrate.Video(now, strain: 0.0);
         Assert.Equal(MediaBitrate.VideoCeilingBps, now);
     }
+
+    // ── what the app believes against what the encoder runs ─────────────────
+
+    /// <summary>
+    /// The app believes the bitrate the page's encoder runs, second by second. The page makes no change smaller than a
+    /// tenth of what it runs at; the app once recorded every change it asked for, believed 1200 kbps while the encoder sat
+    /// at 1095, and started the next call's cuts from that 1200 (PixieDust, 2026-12-12).
+    /// </summary>
+    [Fact]
+    public void The_app_believes_the_bitrate_the_encoder_runs()
+    {
+        var video = new WebVideoIo();
+        video.ReceiveState("Capturing");
+        var encoder = MediaBitrate.VideoStartBps;   // where the page starts every camera
+
+        // A bad second, then a comfortable minute — the climb PixieDust made.
+        foreach (var strain in new[] { 0.6 }.Concat(Enumerable.Repeat(0.0, 60)))
+        {
+            var asked = MediaBitrate.Video(encoder, strain);
+            if (Math.Abs(asked - encoder) >= encoder / 10.0) encoder = asked;   // the page's own rule (sizeToLink)
+
+            video.SizeToLink(strain, people: 2);
+            Assert.Equal(encoder, video.BitrateBps);
+        }
+    }
+
+    /// <summary>
+    /// A camera started again starts where the page starts it, not where the last call's ended: the second call through
+    /// the same app began its cuts from the first call's 1200 kbps while its encoder ran at 600 (PixieDust, 2026-12-12).
+    /// </summary>
+    [Fact]
+    public void A_camera_started_again_starts_where_the_page_starts_it()
+    {
+        var video = new WebVideoIo();
+        video.ReceiveState("Capturing");
+        for (var second = 0; second < 15; second++) video.SizeToLink(strain: 0.0, people: 2);
+        Assert.NotEqual(MediaBitrate.VideoStartBps, video.BitrateBps);
+
+        video.ReceiveState("Idle");
+        video.ReceiveState("Capturing");
+
+        Assert.Equal(MediaBitrate.VideoStartBps, video.BitrateBps);
+    }
+
+    /// <summary>
+    /// The page and the app hold the same two facts — where a camera starts, and which change is too small to make — in
+    /// two places, aether-video.js and <see cref="MediaBitrate"/>. Held apart, they drifted once already.
+    /// </summary>
+    [Fact]
+    public void The_page_starts_the_camera_where_the_app_thinks_and_skips_the_changes_the_app_skips()
+    {
+        var script = File.ReadAllText(ScriptPath());
+
+        Assert.Contains($"const BITRATE = {MediaBitrate.VideoStartBps};", script);
+        Assert.Contains("if (Math.abs(bitrate - s.bitrate) < s.bitrate / 10) return;", script);
+        Assert.False(MediaBitrate.WorthChanging(1_095_000, 1_200_000), "a step under a tenth is one the page does not take");
+        Assert.True(MediaBitrate.WorthChanging(600_000, 300_000));
+    }
+
+    private static string ScriptPath([System.Runtime.CompilerServices.CallerFilePath] string here = "") =>
+        Path.Combine(Path.GetDirectoryName(here)!, "..", "Aether.Shared", "wwwroot", "js", "aether-video.js");
 }

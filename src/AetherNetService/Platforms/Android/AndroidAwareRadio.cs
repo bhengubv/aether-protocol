@@ -69,11 +69,18 @@ internal sealed class AndroidAwareRadio : IHelpRadio, AetherNetNodeService.Host.
     private bool _running;
     private bool _disposed;
 
-    public AndroidAwareRadio(ILogger? log = null)
+    public AndroidAwareRadio(ILogger? log = null, AetherNetNodeService.Host.WifiScanHold? scanHold = null)
     {
         _log = log;
+        _scanHold = scanHold;
         _devices = new DeviceStore();
     }
+
+    /// <summary>Asked before every Wi-Fi scan: while a call holds the radio, the scan waits (WifiScanHold says why).</summary>
+    private readonly AetherNetNodeService.Host.WifiScanHold? _scanHold;
+
+    /// <summary>Whether the last scan due was put off for a hold, so the log says it once when it starts and once when it ends.</summary>
+    private bool _scanHeld;
 
     /// <summary>What this phone has heard around it.</summary>
     public DeviceStore Devices => _devices;
@@ -956,6 +963,26 @@ internal sealed class AndroidAwareRadio : IHelpRadio, AetherNetNodeService.Host.
             finally
             {
                 JavaPeers.Release(results);
+            }
+
+            // A call holds the radio on its channels: a scan takes it off them for about nine seconds, and a Wi-Fi Aware
+            // link on it drops to 4 of its 32 slots for all of that time (WifiScanHold says what that did to a call). The
+            // list above is the last scan's, read without asking for a new one; asking starts again when the call ends.
+            if (_scanHold?.HeldFor is { } heldFor)
+            {
+                if (!_scanHeld)
+                {
+                    _scanHeld = true;
+                    _log?.LogInformation("Aether Aware: not asking for Wi-Fi scans while {HeldFor} needs the radio", heldFor);
+                }
+
+                return;
+            }
+
+            if (_scanHeld)
+            {
+                _scanHeld = false;
+                _log?.LogInformation("Aether Aware: asking for Wi-Fi scans again, nothing needs the radio held now");
             }
 
             // Deprecated since Android 9 and throttled since 10, but it is still the only way an app asks; without
