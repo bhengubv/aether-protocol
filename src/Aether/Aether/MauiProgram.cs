@@ -141,6 +141,12 @@ public static class MauiProgram
         builder.Services.AddSingleton<IPhoneSettings, Aether.Platforms.Android.AndroidPhoneSettings>();
 #endif
 
+        // A call's microphone kept while Aether is off the screen: AetherNetService's call service, started from here while
+        // Aether is on it (ICallHold says why). Only a phone keeps the microphone from a service off the screen.
+#if ANDROID
+        builder.Services.AddSingleton<ICallHold, Aether.Platforms.Android.AndroidCallHold>();
+#endif
+
         // How much of the page the phone's bars cover, measured from the window: a WebView that does not report it
         // left the page under Android 16's status bar.
 #if ANDROID

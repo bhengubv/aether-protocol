@@ -55,6 +55,12 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- A call records while the app is not on screen; Android 14 refuses that without this. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- And Android lets a call's service record only when an app on the screen started it, which AetherNetService never
+         is: Aether starts the call's service (AetherCallService, below) while it is on the screen. Signature-level, so no
+         app but one signed with this one's key can. Aether declares it as well, so the two install in either order. -->
+    <permission
+        android:name="com.bhengubv.aethernetservice.permission.HOLD_CALL"
+        android:protectionLevel="signature" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- AetherNet's own lock: the phone's fingerprint or face sheet, with its PIN, pattern or password, put up by
          AetherNetService itself to unlock it and to confirm the owner before the 24 recovery words. Granted at
@@ -101,5 +107,13 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/share_paths" />
         </provider>
+        <!-- The call's service, exported to Aether behind HOLD_CALL. An entry here by its name stands in place of the one
+             its attribute makes, which keeps it to itself in every other app built on AetherNet; so it carries the
+             service's kinds as well. -->
+        <service
+            android:name="com.bhengubv.aethernetservice.AetherCallService"
+            android:exported="true"
+            android:permission="com.bhengubv.aethernetservice.permission.HOLD_CALL"
+            android:foregroundServiceType="connectedDevice|microphone" />
     </application>
 </manifest>

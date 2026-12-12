@@ -329,6 +329,17 @@ internal static class ServicesCore
             var group = app.GetService<GroupCallService>();
             if (group is not null) group.Trace += m => Say("AetherGroupVoice", m);
         });
+#if ANDROID
+        // Whether the node has a call, for the call's hold: Aether asks for the hold as the person answers, before this side
+        // holds the call itself, and a hold asked for with no call on lets go (AetherCallService).
+        Warm("call hold", () =>
+        {
+            var calls = app.GetService<CallService>();
+            var group = app.GetService<GroupCallService>();
+            AetherNetNodeService.Android.AetherCallService.CallWith = () =>
+                calls?.PeerTag ?? (group is { Joined: true } ? group.GroupId ?? "" : null);
+        });
+#endif
         Warm("sos", () => app.GetService<SosService>()?.Prime());
         Warm("watch", () => app.GetService<WatchService>());
         Warm("carry", () => app.GetService<DtnCarrierService>()?.Prime());

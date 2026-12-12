@@ -1660,8 +1660,8 @@ public sealed class CallService : IDisposable
         _ending = null;
         StopRinging();
         _audio.StopRinging();     // answered, declined, or they gave up — either way, stop making noise
+        Current = null;           // over before the hold goes, so a hold Aether asks for now finds no call and lets go
         _audio.ReleaseCall();     // and let the phone go back to being an ordinary phone
-        Current = null;
         _pendingVideo = false;    // a start-as-video intent belongs to this call and dies with it
         try { await _audio.StopAsync().ConfigureAwait(false); } catch { }
 

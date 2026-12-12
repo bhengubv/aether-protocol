@@ -52,6 +52,26 @@ public sealed class CallEndsForBothTests
         Assert.Null(p.A.Calls.Current);
     }
 
+    /// <summary>
+    /// The call is over before its hold on the phone goes. Aether can ask AetherNetService to hold the call just as it ends,
+    /// and a hold asked for with no call on lets go; one asked for in the moment between the hold going and the call being
+    /// marked over would find a call, and stay with nothing left to end it.
+    /// </summary>
+    [Fact]
+    public async Task A_call_is_over_before_its_hold_on_the_phone_goes()
+    {
+        var audio = new HoldWatchingAudio();
+        var p = new Pair(microphoneOfA: audio);
+        audio.CallNow = () => p.A.Calls.Current;
+        await p.ConnectAsync();
+        Assert.True(audio.Held, "the call was never held");
+
+        await p.A.Calls.HangUpAsync();
+
+        Assert.True(audio.Released, "the hold was never let go");
+        Assert.Null(audio.CallWhenReleased);
+    }
+
     [Fact]
     public async Task A_phone_that_has_gone_without_a_goodbye_ends_the_call_on_the_phone_still_there()
     {
@@ -359,6 +379,39 @@ public sealed class CallEndsForBothTests
         public void StopRinging() { }
         public void HoldCall(string? peerTag) { }
         public void ReleaseCall() { }
+        public Task<bool> EnsurePermissionAsync() => Task.FromResult(true);
+        public Task<bool> StartAsync(int s, int f, CancellationToken ct = default) => Task.FromResult(true);
+        public void Play(short[] pcm) { }
+        public Task StopAsync() { _ = FrameCaptured; return Task.CompletedTask; }
+    }
+
+    /// <summary>A microphone and a speaker that say nothing, and note what the call was as its hold went.</summary>
+    private sealed class HoldWatchingAudio : IAudioIo
+    {
+        public Func<VoiceCallSession?> CallNow { get; set; } = () => null;
+        public bool Held { get; private set; }
+        public bool Released { get; private set; }
+        public VoiceCallSession? CallWhenReleased { get; private set; }
+
+        public bool IsPresent => true;
+        public bool IsAvailable => true;
+        public string? UnavailableReason => null;
+        public bool IsRunning => false;
+        public bool SpeakerphoneOn { get; set; }
+        public bool CanSwitchSpeaker => true;
+
+        public event Action<short[]>? FrameCaptured;
+
+        public void StartRinging(string callerTag) { }
+        public void StopRinging() { }
+        public void HoldCall(string? peerTag) => Held = true;
+
+        public void ReleaseCall()
+        {
+            Released = true;
+            CallWhenReleased = CallNow();
+        }
+
         public Task<bool> EnsurePermissionAsync() => Task.FromResult(true);
         public Task<bool> StartAsync(int s, int f, CancellationToken ct = default) => Task.FromResult(true);
         public void Play(short[] pcm) { }

@@ -22,6 +22,15 @@
     </queries>
     <!-- Getting AetherNetService onto the phone ends at Android's own installer prompt; this is what lets us reach it. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- A call's microphone kept while Aether is off the screen. Android lets AetherNetService's call service record only
+         when an app on the screen started it, so Aether starts it while it is (AndroidCallHold). AetherNetService guards
+         the service with this signature-level permission; it is declared here as well, so the two install in either
+         order. -->
+    <permission
+        android:name="com.bhengubv.aethernetservice.permission.HOLD_CALL"
+        android:protectionLevel="signature" />
+    <uses-permission android:name="com.bhengubv.aethernetservice.permission.HOLD_CALL" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />
 

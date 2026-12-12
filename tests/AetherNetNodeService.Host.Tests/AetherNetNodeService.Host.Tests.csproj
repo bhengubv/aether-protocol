@@ -37,6 +37,8 @@
     <Compile Include="../../src/AetherNetNodeService.Android/PushBackoff.cs" Link="Service/PushBackoff.cs" />
     <!-- And who those pushes go to: each app process that subscribed, its own. -->
     <Compile Include="../../src/AetherNetNodeService.Android/PushSubscribers.cs" Link="Service/PushSubscribers.cs" />
+    <!-- And what the call's foreground service does at each start: the microphone asked for, kept, or let go. -->
+    <Compile Include="../../src/AetherNetNodeService.Android/CallHoldRule.cs" Link="Service/CallHoldRule.cs" />
     <!-- And what a Bluetooth link does with a handshake: news is announced and answered once, an echo goes no further. -->
     <Compile Include="../../src/AetherNet.Transport.Android/BleHandshakeEcho.cs" Link="Service/BleHandshakeEcho.cs" />
     <!-- AetherNet's lock: what opens it, what it answers while shut, and the files sealed under the key it opens. -->

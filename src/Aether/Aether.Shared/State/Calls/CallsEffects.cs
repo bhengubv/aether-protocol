@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 using System.Text.Json;
 using Aether.Shared.Cache;
+using Aether.Shared.Services;
 using AetherNetNodeService.Ipc;
 using Fluxor;
 using Microsoft.Extensions.Logging;
@@ -14,7 +15,7 @@ namespace Aether.Shared.State.Calls;
 /// Every request is followed by a read. The screen then shows the service's answer even before its push arrives, and
 /// shows the truth when a request fails, never what the tap hoped for.
 /// </remarks>
-public sealed class CallsEffects(IServiceCall line, ILogger<CallsEffects>? log = null)
+public sealed class CallsEffects(IServiceCall line, ILogger<CallsEffects>? log = null, ICallHold? hold = null)
 {
     /// <summary>What the service holds about calls now.</summary>
     [EffectMethod(typeof(ReadCallsAction))]
@@ -26,8 +27,16 @@ public sealed class CallsEffects(IServiceCall line, ILogger<CallsEffects>? log =
         => AskAsync(dispatcher, NodeOp.CallCall, new { peerTag = action.PeerTag, withVideo = action.WithVideo });
 
     /// <summary>Answers the call that is ringing.</summary>
+    /// <remarks>
+    /// The call is held first (<see cref="CallHoldEffects"/>), while the tap still has Aether on the screen: a person who
+    /// answers and leaves at once is heard all the same, where a hold asked for once the answer is read would come too late.
+    /// </remarks>
     [EffectMethod(typeof(AnswerCallAction))]
-    public Task OnAnswer(IDispatcher dispatcher) => AskAsync(dispatcher, NodeOp.CallAnswer, null);
+    public Task OnAnswer(IDispatcher dispatcher)
+    {
+        hold?.Hold();
+        return AskAsync(dispatcher, NodeOp.CallAnswer, null);
+    }
 
     /// <summary>Turns down the call that is ringing.</summary>
     [EffectMethod(typeof(DeclineCallAction))]
