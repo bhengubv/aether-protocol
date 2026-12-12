@@ -74,8 +74,17 @@ const BITRATE = 600000;
 /// four or five minutes — draw rate to zero, memory climbing, decoder rebuilds achieving nothing.
 ///
 /// The decoder was never broken. It was being asked for more than the device had, so it is asked for
-/// less: five frames a second while both cameras are on, eight when only this one is.
+/// less: FPS_BOTH_WAYS while both cameras are on, FPS when only this one is.
 const FPS_BOTH_WAYS = 10;
+
+/// How often capture looks for a new camera frame: twice as often as the camera makes them.
+///
+/// A frame can only go at a look, so a rate that does not fall on a look comes out at the next one down. Looking at
+/// the camera's own fifteen a second, the ten asked for both ways went at every second look, which is 7.5: both phones
+/// sent 75 frames in every ten seconds of a two-way call (PixieDust and AngelDust, 2026-12-12). Every cap here came out
+/// below what it said, the five of August at four. Looking twice as often, fifteen goes at every second look and ten at
+/// every third, as asked.
+const LOOK_EVERY_MS = Math.round(1000 / (2 * FPS));
 
 // A keyframe every two seconds. More often than a recording would use, because a receiver that joins
 // late — the camera went on mid-call, a frame was lost — can draw nothing until the next one arrives.
@@ -438,7 +447,7 @@ function pump() {
             stat.captureErrors++;
             stat.lastCaptureError = String(e && e.message || e);
         }
-    }, Math.round(1000 / FPS));
+    }, LOOK_EVERY_MS);
 }
 
 // -- going away --------------------------------------------------------------
