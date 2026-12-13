@@ -247,9 +247,8 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
         {
             if (!r.IsLinked) continue;
 
-            foreach (var address in r.Peers)
+            foreach (var address in AddressesOf(r, aetherTag))
             {
-                if (!IsPerson(address, aetherTag)) continue;
                 if (await r.SendToAsync(address, packetBytes, lane).ConfigureAwait(false)) return true;
             }
         }
@@ -261,9 +260,13 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
     /// Is this wire address that person: their tag itself (the network both are on names a peer by its tag), proven
     /// in-session, or derivable from their key?
     /// </summary>
+    /// <remarks>
+    /// An address the network names by a tag is that person and nobody else, whatever has been learned about it.
+    /// </remarks>
     private bool IsPerson(string address, string aetherTag)
     {
         if (string.Equals(address, aetherTag, StringComparison.Ordinal)) return true;
+        if (TagOf(address) is { } named) return string.Equals(named, aetherTag, StringComparison.Ordinal);
 
         lock (_gate)
         {
@@ -272,6 +275,26 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
 
         return string.Equals(_circle?.Recognise(address), aetherTag, StringComparison.Ordinal);
     }
+
+    /// <summary>
+    /// The addresses on this radio that are that person, their own link first: a link the network names by their tag is
+    /// certainly them, an address learned or recognised as them only as sure as what it was learned from.
+    /// </summary>
+    private IEnumerable<string> AddressesOf(IRadio radio, string aetherTag)
+    {
+        var peers = radio.Peers;
+        foreach (var address in peers)
+            if (TagOf(address) is { } named && string.Equals(named, aetherTag, StringComparison.Ordinal)) yield return address;
+        foreach (var address in peers)
+            if (TagOf(address) is null && IsPerson(address, aetherTag)) yield return address;
+    }
+
+    /// <summary>
+    /// The tag a link is named by, where the network both phones are on names its peers by AetherTag (Wi-Fi, a LAN): that
+    /// link is that person. Null for a rotating wire address, which says nothing about who is behind it.
+    /// </summary>
+    private static string? TagOf(string address) =>
+        AetherNet.Identity.AetherNetTag.TryParse(address, out var tag) ? tag.Value : null;
 
     /// <inheritdoc />
     public IReadOnlyCollection<string> LinkedPeople
@@ -298,13 +321,15 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
     /// </summary>
     private string? PersonAt(string address)
     {
+        // A link named by its tag says who it is; nothing learned about the address can make it somebody else.
+        if (TagOf(address) is { } named) return named;
+
         lock (_gate)
         {
             if (_known.TryGetValue(address, out var known)) return known;
         }
 
-        if (_circle?.Recognise(address) is { Length: > 0 } recognised) return recognised;
-        return AetherNet.Identity.AetherNetTag.TryParse(address, out var tag) ? tag.Value : null;
+        return _circle?.Recognise(address) is { Length: > 0 } recognised ? recognised : null;
     }
 
     /// <summary>How many packets this device has carried for other people.</summary>
@@ -450,9 +475,17 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
         // nothing was being sent on, and the link everything WAS being sent on stayed anonymous. A call
         // placed over Wi-Fi Direct while BLE held the identity reached nobody, and neither phone had a
         // word to say about why.
+        //
+        // Only where a radio's main peer can be nobody else, though. Which link the message came in on is
+        // not known here, and the main peer is only whoever linked last: a radio holding several links
+        // names none of them, and a link the network names by a tag is that person already. Three phones
+        // on one Wi-Fi, 13 December 2026: PixieDust's call opened on the Redmi 12 while AngelDust's link
+        // was Wi-Fi's main one, "JRQZ1-J0XF0 is ASQWA-N74C7" was learned, and the Redmi 12's answer,
+        // speech and pictures for PixieDust all went to AngelDust, which could open none of them.
         foreach (var r in _order)
         {
             if (!r.IsLinked || r.PeerTag is not { } wire || wire == aetherTag) continue;
+            if (TagOf(wire) is not null || r.Peers.Count > 1) continue;
 
             bool learned = false;
             lock (_gate)
@@ -681,12 +714,7 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
             if (!r.IsLinked) continue;
             foreach (var wire in r.Peers)
             {
-                if (string.Equals(wire, aetherTag, StringComparison.Ordinal)) return true;
-
-                string? tag;
-                lock (_gate) { _known.TryGetValue(wire, out tag); }
-                tag ??= _circle?.Recognise(wire);
-                if (string.Equals(tag, aetherTag, StringComparison.Ordinal)) return true;
+                if (IsPerson(wire, aetherTag)) return true;
             }
         }
         return false;
@@ -760,9 +788,8 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
             foreach (var r in Candidates())
             {
                 if (!r.IsLinked) continue;
-                foreach (var address in r.Peers)
+                foreach (var address in AddressesOf(r, to))
                 {
-                    if (!IsPerson(address, to)) continue;
                     held = true;
                     var ok = await r.SendToAsync(address, packetBytes, lane).ConfigureAwait(false);
                     Handed($"app→radio {packetBytes.Length}B {lane} on {r.Name} to {to} sent={ok}");
@@ -809,10 +836,8 @@ public abstract class RadioMesh : IRadioMesh, IDisposable
         foreach (var r in Candidates())
         {
             if (!r.IsLinked) continue;
-            foreach (var address in r.Peers)
+            foreach (var address in AddressesOf(r, aetherTag))
             {
-                if (!IsPerson(address, aetherTag)) continue;
-
                 // A copy of its own for this radio.
                 if (await packetFor(cancellationToken).ConfigureAwait(false) is not { } packet) return took;
                 var lane = LaneFor(packet);
