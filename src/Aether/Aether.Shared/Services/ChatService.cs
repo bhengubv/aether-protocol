@@ -57,6 +57,11 @@ public sealed class ChatService
         await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.ChatEnsureSession, new { peerTag }, cancellationToken: cancellationToken); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventChat);
     }
 
+    public async global::System.Threading.Tasks.Task SendAgainAsync(string peerTag, global::System.Threading.CancellationToken cancellationToken = default)
+    {
+        await _menu.CallAsync(global::AetherNetNodeService.Ipc.NodeOp.ChatSendAgain, new { peerTag }, cancellationToken: cancellationToken); _menu.AskAgain(global::AetherNetNodeService.Ipc.NodeOp.EventChat);
+    }
+
     public global::Aether.Shared.Data.GroupRecord? Group(string id)
     {
         var answer = _menu.Call<global::Aether.Shared.Data.GroupRecord?>(global::AetherNetNodeService.Ipc.NodeOp.ChatGroup, new { id });

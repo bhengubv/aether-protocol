@@ -554,6 +554,32 @@ public sealed class ChatService
     }
 
     /// <summary>
+    /// Send everything this person has not had yet, now — the person's "Send again" on a message that did not go.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The settling up a flush does, asked for by the person instead of waited for. A flush comes when a session with
+    /// them comes up or when something arrives from them, so a message that went out over a healthy session and was
+    /// never confirmed — the red mark — sat there until they next said something, and nothing on the screen could move
+    /// it (seen 13 December 2026: the Redmi 12's message for PixieDust, sent while its link was named after AngelDust).
+    /// </para>
+    /// <para>
+    /// A message still in the air is not sent twice (<see cref="TryDeliverAsync"/>), and one still waiting for a
+    /// session asks for the session and goes the moment it is up. A group's messages go to each member their own way,
+    /// so a group's id is not a person to send again to.
+    /// </para>
+    /// </remarks>
+    public async Task SendAgainAsync(string peerTag, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(peerTag) || _store.GetGroup(peerTag) is not null) return;
+
+        T($"send again to {peerTag}: {_store.GetUnsentMessages(peerTag).Count} not delivered yet");
+        await EnsureSessionAsync(peerTag, cancellationToken).ConfigureAwait(false);
+        await FlushAsync(peerTag, cancellationToken).ConfigureAwait(false);
+        Changed?.Invoke();
+    }
+
+    /// <summary>
     /// Send a recorded note — a voice note, a video note.
     ///
     /// <para>

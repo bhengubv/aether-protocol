@@ -101,6 +101,7 @@ public static class NodeAnswers
         NodeOp.ChatLatest,
         NodeOp.ChatOpenEphemeral,
         NodeOp.ChatSend,
+        NodeOp.ChatSendAgain,
         NodeOp.ChatSendNote,
         NodeOp.ChatSendNoteToGroup,
         NodeOp.ChatSendToGroup,
@@ -797,6 +798,12 @@ public static class NodeAnswers
             case NodeOp.ChatEnsureSession:
             {
                 await Get<global::AetherNetNodeService.Host.ChatService>().EnsureSessionAsync(a.Get<string>("peerTag"), cancellationToken);
+                return [];
+            }
+
+            case NodeOp.ChatSendAgain:
+            {
+                await Get<global::AetherNetNodeService.Host.ChatService>().SendAgainAsync(a.Get<string>("peerTag"), cancellationToken);
                 return [];
             }
 

@@ -35,6 +35,8 @@ public sealed class ChatComponentTests : IDisposable
     private readonly Bunit.TestContext _ctx = new();
     private readonly AetherStore _store = AetherStore.InMemory();
     private readonly FakeRadioMesh _radio = new(Me);
+    private readonly FakeSignalProtocol _signal = new();
+    private readonly service::AetherNetNodeService.Host.ChatService _chat;
 
     public ChatComponentTests()
     {
@@ -43,8 +45,8 @@ public sealed class ChatComponentTests : IDisposable
         _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
 
         var me = new FakeIdentity(Me);
-        var signal = new FakeSignalProtocol();
-        var chat = ConvergedChat.Build(_store, me, signal, new FakePreKeyExchange(), _radio);
+        var signal = _signal;
+        var chat = _chat = ConvergedChat.Build(_store, me, signal, new FakePreKeyExchange(), _radio);
 
         // The nine services Chat.razor @injects — the real ones where they construct cheaply from the
         // test fakes, so the component runs against genuine code, not hollow stand-ins. NavigationManager
@@ -114,5 +116,62 @@ public sealed class ChatComponentTests : IDisposable
             Assert.Contains(_store.GetMessages(Peer), m => m.Mine && m.Body == "no tower no wifi");
             Assert.Contains(cut.FindAll(".bub.mine").Select(e => e.TextContent.Trim()), t => t == "no tower no wifi");
         });
+    }
+
+    // ── a message that did not go: "Send again" beside it ───────────────────
+
+    /// <summary>
+    /// A red mark with nothing to do about it was a dead end (13 December 2026, the Redmi 12): every message of yours
+    /// that has not gone — never confirmed, or still waiting for a secure session — says so and offers to go again.
+    /// </summary>
+    [Fact]
+    public void A_message_that_did_not_go_offers_to_go_again_and_one_that_arrived_does_not()
+    {
+        var now = DateTimeOffset.Now.ToUnixTimeMilliseconds();
+        Seed("never confirmed", mine: true, now - 3000, ChatMessage.Failed);
+        Seed("waiting for a session", mine: true, now - 2000, ChatMessage.Pending);
+        Seed("they have this", mine: true, now - 1000, ChatMessage.Delivered);
+        Seed("theirs", mine: false, now, ChatMessage.Received);
+
+        _ctx.StartStore();
+        var cut = _ctx.RenderComponent<Chat>(p => p.Add(c => c.Peer, Peer));
+
+        cut.WaitForAssertion(() => Assert.Equal(2, cut.FindAll(".again").Count));
+        Assert.All(cut.FindAll(".again"), b => Assert.Equal("Send again", b.TextContent.Trim()));
+    }
+
+    [Fact]
+    public void Pressing_send_again_sends_the_message_that_did_not_go()
+    {
+        _signal.OpenSessionWith(Peer);
+        _radio.PeerLabel = Peer;
+        _radio.Link();
+        Seed("try me again", mine: true, DateTimeOffset.Now.ToUnixTimeMilliseconds(), ChatMessage.Failed);
+
+        _ctx.StartStore();
+        var cut = _ctx.RenderComponent<Chat>(p => p.Add(c => c.Peer, Peer));
+        cut.WaitForAssertion(() => Assert.Single(cut.FindAll(".again")));
+
+        cut.Find(".again").Click();
+
+        cut.WaitForAssertion(() =>
+        {
+            Assert.Equal(ChatMessage.Sent, _store.GetMessages(Peer).Single().State);
+            Assert.Empty(cut.FindAll(".again"));
+        });
+    }
+
+    /// <summary>A group's messages go to each member their own way; a group chat offers no "Send again" of this kind.</summary>
+    [Fact]
+    public async Task A_group_message_that_did_not_go_offers_nothing_here()
+    {
+        var group = await _chat.CreateGroupAsync("Bench", [Peer]);
+        _store.SaveMessage(new ChatMessage("g1", group.Id, "to all of us", true, ChatMessage.Failed, DateTimeOffset.Now.ToUnixTimeMilliseconds()));
+
+        _ctx.StartStore();
+        var cut = _ctx.RenderComponent<Chat>(p => p.Add(c => c.Peer, group.Id));
+
+        cut.WaitForAssertion(() => Assert.Contains(cut.FindAll(".bub.mine"), e => e.TextContent.Contains("to all of us")));
+        Assert.Empty(cut.FindAll(".again"));
     }
 }

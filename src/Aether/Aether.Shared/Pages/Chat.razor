@@ -142,6 +142,10 @@
                     <span class="meta">
                         <span class="btime">@Stamp(m.SentMs)</span>
                         <span class="tick @(m.State == ChatMessage.Failed ? "bad" : null)">@Tick(m.State)</span>
+                        @if (_group is null && NotGone(m.State))
+                        {
+                            <button class="again" disabled="@_sendingAgain" @onclick="SendAgain">Send again</button>
+                        }
                     </span>
                 }
                 else
@@ -778,6 +782,28 @@
         await GroupCalls.StartAsync(_group.Id);
     }
 
+    /// Not gone to them: still on this phone waiting for a secure session, or went and was never confirmed.
+    private static bool NotGone(string state) => state is ChatMessage.Failed or ChatMessage.Pending;
+
+    private bool _sendingAgain;
+
+    /// <summary>
+    /// The person's "Send again" on a message that did not go: everything they have not had yet goes now. Otherwise the
+    /// service only sends it again when a session with them comes up or they next say something, and a red mark sat
+    /// with nothing on the screen able to move it.
+    /// </summary>
+    private async Task SendAgain()
+    {
+        if (_sendingAgain) return;
+        _sendingAgain = true;
+        try { await Messages.SendAgainAsync(Peer); }
+        finally
+        {
+            _sendingAgain = false;
+            Refresh();
+        }
+    }
+
     /// What we actually know, never more. One tick is not a delivery claim — only two is.
     private static string Tick(string state) => state switch
     {
@@ -959,6 +985,9 @@
     .tick { font-size: 0.68rem; color: var(--ink-3); }
     /* A failure has to be seen, so it is the one place the app leaves the brand palette. */
     .tick.bad { color: #e5484d; font-weight: 850; font-size: 0.86rem; }
+    /* What to do about it, beside it: a word, not a second alarm. */
+    .again { appearance: none; border: none; background: none; padding: 2px 0 2px 8px; color: var(--brand); font-weight: 750; font-size: 0.74rem; cursor: pointer; }
+    .again:disabled { opacity: .5; cursor: default; }
 
     /* When each message happened, on THIS phone's own clock — inline with the tick on yours, under
        the bubble on theirs. On a mesh with no shared time, the gap between the two phones' stamps is

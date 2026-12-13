@@ -1342,6 +1342,9 @@ public enum NodeOp
     /// <summary>Request: forget one of the person's devices on this device.</summary>
     DeviceForget = 539,
 
+    /// <summary>Request: Send everything this person has not had yet, now — the person's "Send again".</summary>
+    ChatSendAgain = 540,
+
     /// <summary>Push: a message arrived.</summary>
     EventInbound = 100,
 
